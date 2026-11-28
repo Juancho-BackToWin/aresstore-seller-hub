@@ -220,3 +220,42 @@ manual.
   `SECURITY DEFINER` ejecutables por `authenticated` porque exigen al titular
   dentro. `pg_net` en `public` sigue pendiente (moverla rompe el cron; no
   merece el riesgo ahora).
+
+---
+
+## Ramas borradas el 28-nov (OK de Juancho, ~19:00)
+
+Todas estaban enteras en `main` (comparación `behind`, 0 commits propios). Se apunta el último commit por si hubiera que recrear alguna. No se tocaron `noche/2026-10-03` (5 commits propios) ni `parche-margen-honesto` (1).
+
+| Rama | Último commit |
+|---|---|
+| `base/2026-09` | `e18ef86` |
+| `carril/1-importador` | `fd7c3af` |
+| `carril/2-catalogo` | `d3c60b5` |
+| `carril/3-reclamaciones` | `64d9832` |
+| `carril/4-publicidad` | `5d6a3fe` |
+| `carril/5-rentabilidad` | `a43ad3c` |
+| `carril/6-inventario` | `d09bfa4` |
+| `carril/7-compras` | `60673d9` |
+| `carril/8-cumplimiento` | `e51bb50` |
+| `carril/9-spapi` | `bd11506` |
+| `carril/10-validador` | `5f95677` |
+| `cierre/2026-10-04` | `5bb4494` |
+| `claude/margen-honesto` | `74a2aa1` |
+| `claude/tarifas-reales` | `05165a6` |
+| `claude/traspaso-al-dia` | `c6ad8be` |
+| `claude/verify-git-environment-nbjq49` | `4b9b355` |
+| `f1/carga-linea` | `34d87c1` |
+| `f1/informes-spapi` | `265a2d4` |
+| `f1/recolector-inventario` | `c68affa` |
+| `f1/recolector-v3` | `32c3933` |
+| `f2/acceso-seguro` | `2e57657` |
+| `f2/estado-datos` | `42b3248` |
+| `f3/en-vivo` | `dc8e87d` |
+| `f3/limpieza-28nov` | `5ec1a4d` |
+| `f3/pendientes-sin-precio` | `56b33d7` |
+| `integracion/2026-09` | `0ad63b5` |
+| `iva/reembolsos` | `7d96ba2` |
+| `noche/2026-10-02` | `b84b7cc` |
+| `reconstruccion/f1-datos` | `335fe6f` |
+| `tarde/2026-10-03` | `5576935` |

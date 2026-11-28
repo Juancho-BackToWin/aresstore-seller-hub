@@ -200,3 +200,23 @@ manual.
   cifras por bloque con Supabase y Seller Central (paso 6 del prompt maestro).
 - Fase 4 (panel de portada con nota por indicador) y fase 5 (ingesta: Finances
   API, cron de `amz-informes`, SQP semanal, cerrar `amz-informes`).
+
+---
+
+## Limpieza del 28-nov (OK de Juancho, 16:01)
+
+- `amz_ventas_agregado_copia_20261125`: copiada en `amz_documentos`
+  (`copias/amz_ventas_agregado_copia_20261125`, comprobada: 442 filas, 3.128
+  uds, 37.989,03 €) y **borrada**.
+- `amz-spapi-ping`: código guardado en
+  `servidor/supabase/archivo/amz-spapi-ping.ts` y **función borrada**. Quedan
+  `amz-recolector` y `amz-informes`.
+- Auth: **«Prevent use of leaked passwords» activado** (afecta también a la otra
+  aplicación del proyecto; solo cambia altas y cambios de contraseña).
+- `amz_es_titular()` y `amz_exigir_titular()` ya no se pueden llamar por la
+  API. Verificado: el titular sigue leyendo (101 SKU) y la llamada directa al
+  ayudante da `42501`.
+- Avisos del revisor que quedan y son intencionados: las 7 `amz_panel_*` son
+  `SECURITY DEFINER` ejecutables por `authenticated` porque exigen al titular
+  dentro. `pg_net` en `public` sigue pendiente (moverla rompe el cron; no
+  merece el riesgo ahora).

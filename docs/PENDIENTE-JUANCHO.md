@@ -279,25 +279,34 @@ cubre el descuido más probable.
 
 ---
 
-## P-14 · Borrar dos ramas en GitHub — un clic tuyo
+## P-14 · Borrar 32 ramas en GitHub — tu OK y nada más
 
-**Bloquea a:** nada. Es limpieza.
+**Bloquea a:** nada. Es limpieza. **Necesita tu OK** porque borrar ramas está en
+la lista de cosas que no toco sin que lo digas.
 
-Me pediste borrar `parche-margen-honesto` y `claude/verify-git-environment-nbjq49`.
-Siguen ahí, y se han sumado `claude/margen-honesto` y `claude/traspaso-al-dia`,
-las dos ya mergeadas y sin un solo commit fuera de `main`.
-**No puedo desde aquí:** el proxy de este entorno bloquea el borrado de ramas,
-por `git push --delete` y por la API REST, las dos con 403
-(«Write access to this GitHub API path is not permitted through this proxy»).
-No es un permiso que yo pueda darme.
+El repositorio tiene **32 ramas** además de `main`. Lo comprobé el 28-nov rama
+por rama, no de memoria:
 
-**Qué necesito:** bórralas tú en
-`github.com/Juancho-BackToWin/aresstore-seller-hub/branches`. Las dos están
-mergeadas en `main`; `claude/verify-git-environment-nbjq49` no tiene ni un commit
-fuera. Un aviso: `parche-margen-honesto` sí tiene uno fuera, el que añadió el
-fichero `seller-hub-5-commits.patch`. Su **contenido** está en `main` como los
-cinco commits, pero el fichero `.patch` en sí desaparece al borrar la rama. Si lo
-quieres conservar como archivo histórico, dímelo antes.
+- **30 tienen la punta dentro de `main`.** No llevan ni un commit que `main` no
+  tenga. Borrarlas no pierde nada: `base/2026-09`, los diez `carril/*`,
+  `cierre/2026-10-04`, los cuatro `claude/*`, los cuatro `f1/*`, los dos `f2/*`,
+  los tres `f3/*`, `integracion/2026-09`, `iva/reembolsos`, `noche/2026-10-02`,
+  `reconstruccion/f1-datos` y `tarde/2026-10-03`.
+- **`noche/2026-10-03`** (la PR #20, cerrada sin fusionar) tiene 5 commits fuera,
+  pero la sustituyó la #21. Sus 17 identificadores de comprobación están **todos**
+  cubiertos en `main`. Lo único que desaparece son tres documentos que nunca
+  llegaron a `main` —`INDICE.md`, `TRASPASO-2026-10-03.md` y
+  `ARRANQUE-SIGUIENTE-CHAT.md`— los tres ya superados por el prompt maestro del
+  28-nov y por `docs/ESTADO-DATOS.md`.
+- **`parche-margen-honesto`** tiene 1 commit fuera: el que subió
+  `seller-hub-5-commits.patch`. Su **contenido** está en `main` desde la PR #2 de
+  agosto; lo que desaparece es el fichero `.patch` como tal.
+
+**Qué necesito:** que me digas si borro las 32, o las 30 limpias y dejamos esas
+dos, o si antes quieres que rescate los tres documentos a `main`. En agosto el
+proxy de este entorno me bloqueó el borrado con 403 por las dos vías
+(`git push --delete` y la API REST); si vuelve a bloquearme te lo digo y lo haces
+tú en `github.com/Juancho-BackToWin/aresstore-seller-hub/branches`.
 
 
 ## Índice
@@ -318,4 +327,4 @@ quieres conservar como archivo histórico, dímelo antes.
 | P-12 | el paso a «apta» de todo | los cuatro informes reales, cargados por ti | **hecho el 23-ago** |
 | P-12b | seguridad del repositorio público | activar secret scanning y push protection | abierto |
 | P-13 | margen medido vs deducido | ¿tu informe de pedidos trae la columna de impuestos? | abierto |
-| P-14 | nada, es limpieza | borrar dos ramas en GitHub (no puedo desde aquí) | abierto |
+| P-14 | nada, es limpieza | borrar 32 ramas en GitHub (🔔 tu OK) | abierto |

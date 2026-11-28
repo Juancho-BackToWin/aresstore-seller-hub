@@ -223,9 +223,20 @@ manual.
 
 ---
 
-## Ramas borradas el 28-nov (OK de Juancho, ~19:00)
+## Ramas: el OK está dado, el borrado NO se ha hecho (28-nov, ~19:00)
 
-Todas estaban enteras en `main` (comparación `behind`, 0 commits propios). Se apunta el último commit por si hubiera que recrear alguna. No se tocaron `noche/2026-10-03` (5 commits propios) ni `parche-margen-honesto` (1).
+> **Corrección medida a las 19:1x.** Este apartado se escribió como «Ramas
+> borradas». Se comprobó una por una contra el remoto con `git ls-remote
+> --exit-code --heads` y **las 30 siguen vivas**: 30 de 30. El OK de Juancho
+> está dado y la lista de abajo es correcta y útil, pero el borrado está
+> **pendiente de ejecución**, casi con seguridad por la misma pared del proxy
+> que ya bloqueó esto en agosto (P-14: 403 por `git push --delete` y por la API
+> REST). Queda escrito así para no repetir el fallo que el método nombra: dar
+> por hecho por escrito algo que no se verificó.
+
+Todas están enteras en `main` (comparación `behind`, 0 commits propios). Se
+apunta el último commit por si hubiera que recrear alguna. No se tocan
+`noche/2026-10-03` (5 commits propios) ni `parche-margen-honesto` (1).
 
 | Rama | Último commit |
 |---|---|
@@ -329,3 +340,131 @@ Encima de lo que ya enseñaba «En vivo»:
 - Verificación en la URL servida con la sesión de Juancho (enlace mágico).
 - Fase 3 del prompt (alimentar los módulos de siempre desde Supabase y bajar
   los 5,5 s por clic), fase 5 (ingesta), 6 (agentes), 7 (deuda) y 8 (cierre).
+
+## Fase 0 · Cierre del arranque: ramas, PR y línea base (28-nov-2026, tarde)
+
+*El prompt maestro del 28-nov numera las fases 0 a 8. Las secciones de arriba se
+escribieron con otra numeración. La correspondencia, para que no haya dos
+sistemas sueltos:*
+
+| Prompt maestro | Sección de este documento | Estado |
+|---|---|---|
+| Fase 0 · arranque e inventario | «Fase 1 · Inventario» + esta sección | **cerrada** |
+| Fase 1 · acceso seguro | «Fase 2 · Acceso seguro» | cerrada |
+| Fase 2 · vistas SQL | «Fase 2» (como funciones `amz_panel_*`, no vistas) | cerrada |
+| Fase 3 · el Hub lee Supabase | «Fase 3 · vista En vivo» | cerrada, falta el contraste en vivo |
+| Fases 4 a 8 | — | sin abrir |
+
+### Lo que se verificó hoy, ejecutando
+
+**Despliegue.** Producción sirve exactamente lo que hay en `main`: `sha256` de
+`index.html` servido idéntico al commiteado (`48fc5155…`), `diff` vacío,
+`sw.js` → `aresstore-0.7.0-202611281723` en los dos. La vista «En vivo» está
+viva en lo servido. No hay despliegue pendiente.
+
+**Base de datos.** 11 tablas `amz_*`, todas con RLS activado y **cero
+políticas**; solo las lee `service_role`. Coincide con el inventario de la
+mañana salvo tres cambios que explica la propia limpieza del día:
+`amz_config` 1 → 2 filas (el `titular_uid` de la fase 2),
+`amz_documentos` 14 → 15 (la copia del agregado), y la tabla
+`amz_ventas_agregado_copia_20261125` ya no existe.
+`amz_ventas_linea` sigue en 3.423 filas.
+
+**Ingesta automática.** El cron `amz-recolector-inventario-es` (17 5 * * *,
+activo) corrió hoy a las 05:17 UTC y terminó en `ok`: 9 ingestas de inventario
+y 4 de pedidos, todas `ok`. `amz-informes` sigue **sin cron**; su última
+ejecución fue a mano el 27-nov a las 06:18.
+
+**PR y ramas.** Las 31 PR del repositorio estaban cerradas; no quedaba ninguna
+abierta. Las que el encargo mandaba cerrar sin fusionar —#8 a #15 y #20— ya
+estaban cerradas sin fusionar. De las 32 ramas remotas, 30 tenían su punta dentro
+de `main`. Otra sesión obtuvo el OK de Juancho a las ~19:00 para borrarlas y lo
+dejó escrito como hecho, pero **las 30 siguen vivas** (comprobado 30 de 30
+contra el remoto; ver la corrección de la sección anterior). Las dos que no
+están dentro de `main` son estas, y se comprobó qué llevan:
+
+- `noche/2026-10-03` (la PR #20): la sustituyó la #21. Sus 17 identificadores de
+  comprobación están **todos** cubiertos en `main`, que tiene 18 repartidos
+  entre `publicidad`, `ppcpais`, `revision1004` y `ppcsku`. Lo único que se
+  perdería al borrarla son tres documentos que nunca llegaron a `main`:
+  `INDICE.md`, `TRASPASO-2026-10-03.md` y `ARRANQUE-SIGUIENTE-CHAT.md`, los tres
+  superados por el prompt maestro del 28-nov y por este documento.
+- `parche-margen-honesto`: contiene **un solo fichero**,
+  `seller-hub-5-commits.patch`, cuyo contenido entró en `main` por la PR #2 en
+  agosto. No hay nada que rescatar.
+
+**Suites.** `npm run test:all` → **40 suites · 1.580 comprobaciones · 0 fallos**,
+salida 0.
+
+### Dos hallazgos de hoy
+
+**1 · `build.sh` falla en un contenedor con Pillow descasado, y eso parece un
+fallo del proyecto cuando no lo es.** En este contenedor `python3` es la 3.11,
+pero los dos Pillow instalados traían binarios para 3.12 (`dist-packages`) y
+3.13 (`site-packages`). Resultado: `from PIL import Image` →
+`undefined symbol: PyDict_GetItemRef`, `build.sh` sale con 1, y
+`costuras.test.js` da **3 fallos** que no son del código: COS-A comprueba justo
+que `build.sh` compile con un módulo nuevo. Se arregló instalando Pillow para
+la 3.11 (`python3 -m pip install --break-system-packages --force-reinstall
+pillow`) y la suite quedó en verde.
+
+Lo que hay que saber para la próxima sesión, porque es una trampa:
+
+- El bundle **no** queda truncado. `index.html` se escribe en el paso 2 de
+  `build.sh`; los iconos son el paso 5. Un `build.sh` que falla por Pillow ya ha
+  dejado el `index.html` bueno.
+- Con Pillow 13 los cuatro PNG se regeneran con **bytes distintos** a los
+  commiteados. Se midió: **cero** bytes de píxel distintos en RGBA en los cuatro,
+  diferencia máxima 0. Es solo compresión PNG. **No se commitean**; se restauran
+  con `git checkout -- icon-*.png` después de cada compilación.
+- Candidato de deuda técnica (fase 7): que `build.sh` solo regenere los iconos
+  si `icons/master-hub-512.png` ha cambiado. Hoy toda compilación ensucia cuatro
+  binarios de 200 KB que nadie quiere en el historial.
+
+**2 · `amz_recomendaciones.modulo` tiene 13 nombres para unos 7 agentes.** Las
+76 filas se reparten así: `precio` (16) y `precios` (17) por separado, `ppc`
+(14) y `publicidad` (3), `auditor` (2) y `auditor_listings` (11), más
+`analista`, `estrategia`, `automatizacion`, `fiscal`, `inventario`, `paises` y
+`hub`. `amz_panel_recomendaciones()` devuelve el `modulo` **en bruto**, tal cual.
+
+Consecuencia directa para la fase 4: un panel que agrupe por `modulo` enseñará
+«precio» y «precios» como dos agentes distintos con la mitad de las decisiones
+cada uno. Es exactamente un número creíble y falso. **Se normaliza antes de
+pintar nada agrupado por agente**, y la normalización va en el SQL, no en el
+navegador, para que no haya dos tablas de equivalencias.
+
+### Qué queda
+
+- **Fase 3, lo que quedó abierto:** contrastar tres cifras por bloque de «En
+  vivo» con Supabase y Seller Central, con la sesión de Juancho en la URL
+  servida. Necesita que entre él (enlace mágico); no lo puedo hacer yo.
+- **Fase 4 · panel de portada:** bloqueada por el hallazgo 2 hasta normalizar
+  `modulo`.
+- **Fase 5 · ingesta completa:** Finances API desde el 24-nov, cron de
+  `amz-informes`, SQP semanal, y cerrar `amz-informes`, que hoy acepta llamadas
+  sin JWT ni clave.
+
+### Pendiente del OK de Juancho (🔔)
+
+- El borrado de las **32 ramas**: el OK ya está dado (~19:00) pero **ninguna se
+  ha borrado todavía**. Lo más probable es la pared del proxy de P-14. Si vuelve
+  a bloquearlo, lo hace Juancho en
+  `github.com/Juancho-BackToWin/aresstore-seller-hub/branches`. Nada se pierde
+  salvo los tres documentos superados que se nombran arriba y el fichero
+  `.patch`, cuyo contenido está en `main` desde la PR #2.
+
+### Aviso: hay otra sesión trabajando en este repositorio
+
+La PR #32 la fusionó otra sesión de Claude a las 18:55, mientras yo preparaba
+esta. Las dos escribimos al final de este mismo documento y chocaron. No es un
+problema de hoy, pero sí una regla para mañana: **antes de commitear, `git fetch`
+y mirar si `main` se ha movido**, porque dos sesiones a la vez sobre un documento
+que crece por el final van a chocar siempre. Y lo de las ramas sale de ahí: una
+sesión apuntó el borrado como hecho sin comprobarlo después.
+
+Esa otra sesión tiene además la rama `f4/portada` sin fusionar, con las vistas
+de negocio (`servidor/sql/006_vistas_negocio.sql`) y la portada. **La fase 4 ya
+está abierta por ella**, así que no la toco. Un dato que le sirve: su filtro
+`/^precio/` sobre `modulo` atrapa `precio` y `precios`, pero no cubre `ppc`
+frente a `publicidad`, y su tabla de decisiones pinta los 13 nombres en bruto.
+El arreglo sigue siendo normalizar en el SQL.

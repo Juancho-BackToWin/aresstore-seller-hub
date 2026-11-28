@@ -68,16 +68,36 @@ sobrescribe en cada compilación.
 **Lo que hay en producción es exactamente lo que hay en `main`.** Comprobado
 sobre la URL servida, no sobre el repositorio: el `index.html` que devuelve
 `aresstore-seller-hub.vercel.app` tiene el mismo SHA-256 que el de `main`
-(`8218788…`), y `sw.js` responde con el identificador de caché de la última
-compilación. Esa comprobación es la que cierra un despliegue; que el merge
+(`48fc5155…`, comprobado el 28-nov), y `sw.js` responde con el identificador
+de caché de la última compilación (`aresstore-0.7.0-202611281723`). Esa comprobación es la que cierra un despliegue; que el merge
 aparezca en GitHub no dice nada de lo que se está sirviendo.
 
 | | |
 |---|---|
-| PR #1 · `claude/verify-git-environment-nbjq49` | 15 commits · **mergeada** |
-| PR #2 · `claude/margen-honesto` | 6 commits · **mergeada** |
-| Suites | **12**, todas dentro de `npm run test:all` |
-| Comprobaciones | **392**, `exit 0`, cero fallos |
+| PR abiertas | **ninguna**; las 31 del repositorio están cerradas |
+| Última fusionada | PR #31 · `f3/pendientes-sin-precio` · 28-nov 17:28 |
+| Ramas remotas | **32**; 30 con la punta dentro de `main`, 2 superadas |
+| Suites | **40**, todas dentro de `npm run test:all` |
+| Comprobaciones | **1.580**, `exit 0`, cero fallos (28-nov) |
+
+*La fila de suites y comprobaciones se queda vieja sola. El número que vale es
+el que imprime `npm run test:all` hoy, no el que esté escrito aquí.*
+
+### Pillow descasado: tres fallos que parecen del proyecto y no lo son
+
+`build.sh` redimensiona los iconos con PIL en su paso 5. En un contenedor donde
+el Pillow instalado no corresponde a la versión de `python3` —pasó el 28-nov:
+`python3` era la 3.11 y había binarios para 3.12 y 3.13— el paso falla con
+`undefined symbol`, `build.sh` sale con **1**, y `costuras.test.js` da **3
+fallos**, porque COS-A comprueba justo que `build.sh` compile con un módulo
+nuevo. No es una regresión: se arregla con
+`python3 -m pip install --break-system-packages --force-reinstall pillow`.
+
+Dos cosas más, medidas: el `index.html` que deja un `build.sh` caído por Pillow
+está **completo** (se escribe en el paso 2, mucho antes de los iconos); y los
+cuatro PNG regenerados con otra versión de Pillow salen con bytes distintos pero
+**cero** píxeles distintos en RGBA, así que ese diff **no se commitea**
+(`git checkout -- icon-*.png`).
 
 ### La trampa que costó el sexto commit de la PR #2
 

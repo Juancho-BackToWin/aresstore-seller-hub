@@ -223,6 +223,54 @@ manual.
 
 ---
 
+## Ramas: el OK está dado, el borrado NO se ha hecho (28-nov, ~19:00)
+
+> **Corrección medida a las 19:1x.** Este apartado se escribió como «Ramas
+> borradas». Se comprobó una por una contra el remoto con `git ls-remote
+> --exit-code --heads` y **las 30 siguen vivas**: 30 de 30. El OK de Juancho
+> está dado y la lista de abajo es correcta y útil, pero el borrado está
+> **pendiente de ejecución**, casi con seguridad por la misma pared del proxy
+> que ya bloqueó esto en agosto (P-14: 403 por `git push --delete` y por la API
+> REST). Queda escrito así para no repetir el fallo que el método nombra: dar
+> por hecho por escrito algo que no se verificó.
+
+Todas están enteras en `main` (comparación `behind`, 0 commits propios). Se
+apunta el último commit por si hubiera que recrear alguna. No se tocan
+`noche/2026-10-03` (5 commits propios) ni `parche-margen-honesto` (1).
+
+| Rama | Último commit |
+|---|---|
+| `base/2026-09` | `e18ef86` |
+| `carril/1-importador` | `fd7c3af` |
+| `carril/2-catalogo` | `d3c60b5` |
+| `carril/3-reclamaciones` | `64d9832` |
+| `carril/4-publicidad` | `5d6a3fe` |
+| `carril/5-rentabilidad` | `a43ad3c` |
+| `carril/6-inventario` | `d09bfa4` |
+| `carril/7-compras` | `60673d9` |
+| `carril/8-cumplimiento` | `e51bb50` |
+| `carril/9-spapi` | `bd11506` |
+| `carril/10-validador` | `5f95677` |
+| `cierre/2026-10-04` | `5bb4494` |
+| `claude/margen-honesto` | `74a2aa1` |
+| `claude/tarifas-reales` | `05165a6` |
+| `claude/traspaso-al-dia` | `c6ad8be` |
+| `claude/verify-git-environment-nbjq49` | `4b9b355` |
+| `f1/carga-linea` | `34d87c1` |
+| `f1/informes-spapi` | `265a2d4` |
+| `f1/recolector-inventario` | `c68affa` |
+| `f1/recolector-v3` | `32c3933` |
+| `f2/acceso-seguro` | `2e57657` |
+| `f2/estado-datos` | `42b3248` |
+| `f3/en-vivo` | `dc8e87d` |
+| `f3/limpieza-28nov` | `5ec1a4d` |
+| `f3/pendientes-sin-precio` | `56b33d7` |
+| `integracion/2026-09` | `0ad63b5` |
+| `iva/reembolsos` | `7d96ba2` |
+| `noche/2026-10-02` | `b84b7cc` |
+| `reconstruccion/f1-datos` | `335fe6f` |
+| `tarde/2026-10-03` | `5576935` |
+
 ## Fase 0 · Cierre del arranque: ramas, PR y línea base (28-nov-2026, tarde)
 
 *El prompt maestro del 28-nov numera las fases 0 a 8. Las secciones de arriba se
@@ -257,10 +305,13 @@ activo) corrió hoy a las 05:17 UTC y terminó en `ok`: 9 ingestas de inventario
 y 4 de pedidos, todas `ok`. `amz-informes` sigue **sin cron**; su última
 ejecución fue a mano el 27-nov a las 06:18.
 
-**PR y ramas.** Las 31 PR del repositorio están cerradas; no queda ninguna
+**PR y ramas.** Las 31 PR del repositorio estaban cerradas; no quedaba ninguna
 abierta. Las que el encargo mandaba cerrar sin fusionar —#8 a #15 y #20— ya
-estaban cerradas sin fusionar. De las 32 ramas remotas, 30 tienen su punta
-dentro de `main`. Las otras dos no, y se comprobó qué llevan:
+estaban cerradas sin fusionar. De las 32 ramas remotas, 30 tenían su punta dentro
+de `main`. Otra sesión obtuvo el OK de Juancho a las ~19:00 para borrarlas y lo
+dejó escrito como hecho, pero **las 30 siguen vivas** (comprobado 30 de 30
+contra el remoto; ver la corrección de la sección anterior). Las dos que no
+están dentro de `main` son estas, y se comprobó qué llevan:
 
 - `noche/2026-10-03` (la PR #20): la sustituyó la #21. Sus 17 identificadores de
   comprobación están **todos** cubiertos en `main`, que tiene 18 repartidos
@@ -325,6 +376,25 @@ navegador, para que no haya dos tablas de equivalencias.
 
 ### Pendiente del OK de Juancho (🔔)
 
-- Borrar las **30 ramas fusionadas** y las **2 superadas** (`noche/2026-10-03`,
-  `parche-margen-honesto`), dejando solo `main`. Nada se pierde salvo los tres
-  documentos superados que se nombran arriba.
+- El borrado de las **32 ramas**: el OK ya está dado (~19:00) pero **ninguna se
+  ha borrado todavía**. Lo más probable es la pared del proxy de P-14. Si vuelve
+  a bloquearlo, lo hace Juancho en
+  `github.com/Juancho-BackToWin/aresstore-seller-hub/branches`. Nada se pierde
+  salvo los tres documentos superados que se nombran arriba y el fichero
+  `.patch`, cuyo contenido está en `main` desde la PR #2.
+
+### Aviso: hay otra sesión trabajando en este repositorio
+
+La PR #32 la fusionó otra sesión de Claude a las 18:55, mientras yo preparaba
+esta. Las dos escribimos al final de este mismo documento y chocaron. No es un
+problema de hoy, pero sí una regla para mañana: **antes de commitear, `git fetch`
+y mirar si `main` se ha movido**, porque dos sesiones a la vez sobre un documento
+que crece por el final van a chocar siempre. Y lo de las ramas sale de ahí: una
+sesión apuntó el borrado como hecho sin comprobarlo después.
+
+Esa otra sesión tiene además la rama `f4/portada` sin fusionar, con las vistas
+de negocio (`servidor/sql/006_vistas_negocio.sql`) y la portada. **La fase 4 ya
+está abierta por ella**, así que no la toco. Un dato que le sirve: su filtro
+`/^precio/` sobre `modulo` atrapa `precio` y `precios`, pero no cubre `ppc`
+frente a `publicidad`, y su tabla de decisiones pinta los 13 nombres en bruto.
+El arreglo sigue siendo normalizar en el SQL.

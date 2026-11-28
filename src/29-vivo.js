@@ -71,7 +71,7 @@ function vivoDineroPorMes(filas){
 /* Pedidos de los últimos 7 y 30 días (hoy incluido), sin cancelados. */
 function vivoPedidos(filas, hoy){
   const d7 = vivoHace(hoy,6), d30 = vivoHace(hoy,29);
-  const porSku = {}, tot = {u7:0,u30:0,importe30:0,pedidos30:0,ultimoDia:null};
+  const porSku = {}, tot = {u7:0,u30:0,importe30:0,pedidos30:0,ultimoDia:null,sinPrecio30:0};
   (filas||[]).forEach(f=>{
     if(f.estado==='Canceled') return;
     const dia = String(f.dia||'');
@@ -82,6 +82,10 @@ function vivoPedidos(filas, hoy){
     s.u30 += u; s.importe30 += vivoNum(f.importe); tot.u30 += u; tot.importe30 += vivoNum(f.importe);
     tot.pedidos30 += vivoNum(f.pedidos);
     if(dia >= d7){ s.u7 += u; tot.u7 += u; }
+    /* Amazon no da precio a un pedido pendiente: esas unidades cuentan, pero
+       su importe todavía no. Se dice cuántas son para que el importe no pase
+       por completo. */
+    if(u > 0 && (f.importe===null || f.importe===undefined)) tot.sinPrecio30 += u;
   });
   tot.importe30 = vivoR2(tot.importe30);
   return {total:tot, skus:Object.values(porSku).map(s=>(s.importe30=vivoR2(s.importe30),s))
@@ -204,7 +208,7 @@ function vivoHtmlDatos(D, hoy){
     kpi('Stock FBA (pool UE)', num(st.disponibles), 'medido · foto del '+esc(st.fecha||'—')+' · '+st.skus+' SKU')+
     kpi('FBA0500 paños', k('FBA0500'), 'medido · pedidos ES 7/30 días: '+kp('FBA0500'))+
     kpi('FBA0103 pulsera', k('FBA0103'), 'medido · pedidos ES 7/30 días: '+kp('FBA0103'))+
-    kpi('Pedidos España 30 días', num(pe.total.u30)+' uds', 'medido · '+vivoEur(pe.total.importe30)+' con IVA · 7 días: '+pe.total.u7+' uds')+
+    kpi('Pedidos España 30 días', num(pe.total.u30)+' uds', 'medido · '+vivoEur(pe.total.importe30)+' con IVA'+(pe.total.sinPrecio30? ' (falta el precio de '+pe.total.sinPrecio30+' uds pendientes)':'')+' · 7 días: '+pe.total.u7+' uds')+
   '</div>';
 
   h += '<div class="panel"><h2>Dinero por mes y país</h2>'+

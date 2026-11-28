@@ -114,6 +114,142 @@ function vivoFrescura(ingestas, hoy){
   }).sort((a,b)=> a.fuente<b.fuente?-1:1);
 }
 
+/* ── Portada: el negocio en números (fase 4) ────────────────────────────────
+   Todo con los 30 días que acaban en el último día de transacciones (D.margenHasta).
+   · margenCC   = Σ margen de los SKU CON coste (ingreso + comisión + logística +
+                  otros − unidades × coste). Los SKU sin coste no suman margen:
+                  la cifra es conservadora y lo dice.
+   · cuenta     = Σ (ingreso + comisión + logística + otros) de las filas sin SKU
+                  o con '(cuenta)' que no son publicidad (almacenaje, tarifas…)
+   · publicidad = Σ (comisión + logística + otros) de las filas «publicidad»
+   · fijos      = gastos fijos activos (€/mes) × 30/30
+   · neto       = margenCC + cuenta + publicidad − fijos
+   · pctNeto    = neto / ingresos de todos los SKU;  tacos = −publicidad / ingresos */
+function vivoNegocio(D){
+  const desde = D.margenDesde, hasta = D.margenHasta;
+  let ing=0, ingSC=0, margenCC=0; const sinCoste=[];
+  (D.margen||[]).forEach(m=>{
+    ing += vivoNum(m.ingreso);
+    if(m.sin_coste){ ingSC += vivoNum(m.ingreso); if(sinCoste.indexOf(m.sku)<0) sinCoste.push(m.sku); }
+    else margenCC += vivoNum(m.margen);
+  });
+  let cuenta=0, publicidad=0;
+  (D.ventas||[]).forEach(f=>{
+    if(!f.dia || f.dia < desde || f.dia > hasta) return;
+    const fees = vivoNum(f.comision)+vivoNum(f.logistica)+vivoNum(f.otros);
+    if(f.tipo==='publicidad') publicidad += fees;
+    else if(!f.sku || f.sku==='(cuenta)') cuenta += vivoNum(f.ingreso) + fees;
+  });
+  const fijos = (D.fijos||[]).filter(g=>!g.hasta || g.hasta >= hasta).reduce((a,g)=>a+vivoNum(g.importe_mes),0);
+  const neto = margenCC + cuenta + publicidad - fijos;
+  return {desde, hasta, ingresos:vivoR2(ing), ingresosSinCoste:vivoR2(ingSC), sinCoste,
+          margenCC:vivoR2(margenCC), cuenta:vivoR2(cuenta), publicidad:vivoR2(publicidad),
+          fijos:vivoR2(fijos), neto:vivoR2(neto),
+          pctNeto: ing ? neto/ing : null, tacos: ing ? -publicidad/ing : null};
+}
+
+function vivoTramo(x, cero, diez){ /* lineal: en `cero` vale 0, en `diez` vale 10 */
+  if(x===null || !isFinite(x)) return null;
+  const n = (x - cero) / (diez - cero) * 10;
+  return Math.round(Math.max(0, Math.min(10, n))*10)/10;
+}
+function vivoNotaCobertura(b){ return b==='ok'?10 : b==='> 120 días'?5 : b==='< 28 días'?2 : 0; }
+
+function vivoNotas(neg, cobertura, frescura){
+  const out = [];
+  out.push({indicador:'Margen neto', valor: neg.pctNeto===null?'—':(Math.round(neg.pctNeto*1000)/10)+' %',
+    nota: vivoTramo(neg.pctNeto, -0.15, 0.15), regla:'−15 % = 0 · 0 % = 5 · +15 % (objetivo de las normas) = 10'});
+  out.push({indicador:'Publicidad (TACOS)', valor: neg.tacos===null?'—':(Math.round(neg.tacos*1000)/10)+' %',
+    nota: vivoTramo(neg.tacos, 0.30, 0.09), regla:'≥ 30 % = 0 · ≤ 9 % (tope de los paños) = 10'});
+  const clave = (cobertura||[]).filter(c=>VIVO.SKUS_CLAVE.indexOf(c.sku)>=0);
+  out.push({indicador:'Cobertura FBA0500 y FBA0103',
+    valor: clave.map(c=>c.sku+' '+(c.dias===null?'—':c.dias+' d')).join(' · ')||'—',
+    nota: clave.length ? Math.round(clave.reduce((a,c)=>a+vivoNotaCobertura(c.bandera),0)/clave.length*10)/10 : null,
+    regla:'28-120 días = 10 · > 120 = 5 · < 28 = 2 · sin stock o sin ventas = 0 (N10)'});
+  const f2 = (frescura||[]).filter(f=>f.fuente==='inventario'||f.fuente==='pedidos');
+  out.push({indicador:'Datos al día', valor: f2.map(f=>f.fuente+' '+f.dias+' d').join(' · ')||'—',
+    nota: f2.length ? Math.round(f2.filter(f=>!f.vieja).length/f2.length*100)/10 : null,
+    regla:'cada fuente diaria recogida hoy o ayer = 10; si no, 0; se promedia'});
+  const val = out.filter(o=>o.nota!==null);
+  return {indicadores:out, global: val.length ? Math.round(val.reduce((a,o)=>a+o.nota,0)/val.length*10)/10 : null};
+}
+
+/* Liquidación: SKU declarados (AGENTES §3), precio de la última acción de
+   precio ejecutada, stock y lo vendido en España desde el inicio (27-nov). */
+const VIVO_LIQ = ['FBA0111','FBA0112','FBA0115','FBA0120','FBA0122','FBASPB0105','FBASPB0108','FBASPB0110','FBANS0105'];
+const VIVO_LIQ_INICIO = '2026-11-27';
+function vivoPrecioDeAccion(txt){
+  const m = String(txt||'').match(/→\s*([0-9]+(?:[.,][0-9]+)?)\s*€/g);
+  if(!m) return null;
+  return parseFloat(m[m.length-1].replace(/[^0-9.,]/g,'').replace(',','.'));
+}
+function vivoLiquidacion(recom, pedidos, inventario){
+  return VIVO_LIQ.map(sku=>{
+    const filas = (recom||[]).filter(r=>r.sku===sku && r.estado==='ejecutada' && /^precio/.test(r.modulo||''))
+                             .sort((a,b)=> a.id<b.id?1:-1);
+    const precio = filas.length ? vivoPrecioDeAccion(filas[0].accion) : null;
+    const inv = (inventario||[]).filter(i=>i.sku===sku)[0];
+    let u=0, importe=0;
+    (pedidos||[]).forEach(p=>{ if(p.sku===sku && p.estado!=='Canceled' && p.dia>=VIVO_LIQ_INICIO){ u+=vivoNum(p.unidades); importe+=vivoNum(p.importe); } });
+    return {sku, precio, desde: filas.length ? filas[0].creada : null,
+            stock: inv ? vivoNum(inv.disponibles)+vivoNum(inv.reservadas) : null,
+            vendidas:u, importe:vivoR2(importe)};
+  });
+}
+
+function vivoHtmlPortada(D, hoy){
+  const neg = vivoNegocio(D), fr = vivoFrescura(D.ingestas, hoy), notas = vivoNotas(neg, D.cobertura, fr);
+  const pill = n => n===null?'<span class="pill">—</span>':'<span class="pill '+(n>=7?'go':n>=4?'warn':'stop')+'">'+n+'</span>';
+  let h = '<div class="panel"><h2>El negocio en números · nota '+(notas.global===null?'—':notas.global)+' / 10</h2>'+
+    '<p class="desc">Medido, 30 días del <strong>'+esc(neg.desde||'—')+'</strong> al <strong>'+esc(neg.hasta||'—')+'</strong> (último día con transacciones de Seller Central). '+
+    'Margen solo de los SKU con coste de producto: '+(neg.sinCoste.length? esc(neg.sinCoste.length+' SKU sin coste ('+vivoEur(neg.ingresosSinCoste)+' de ingresos) no suman margen, así que el neto es conservador.') : 'todos tienen coste.')+'</p>'+
+    '<div class="kpis">'+
+      kpi('Ingresos sin IVA', vivoEur(neg.ingresos), 'medido · ventas menos reembolsos')+
+      kpi('Margen de producto', vivoEur(neg.margenCC), 'medido · tras comisión, logística y coste')+
+      kpi('Publicidad', vivoEur(neg.publicidad), 'medido · facturas de anuncios · TACOS '+(neg.tacos===null?'—':(Math.round(neg.tacos*1000)/10)+' %'))+
+      kpi('Neto tras fijos', vivoEur(neg.neto), 'tarifas de cuenta '+vivoEur(neg.cuenta)+' · fijos '+vivoEur(-neg.fijos), neg.neto<0?'neg':'pos')+
+    '</div>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>Indicador</th><th>Valor</th><th class="r">Nota</th><th>Cómo se calcula</th></tr></thead><tbody>'+
+    notas.indicadores.map(o=>'<tr><td>'+esc(o.indicador)+'</td><td>'+esc(o.valor)+'</td><td class="r">'+pill(o.nota)+'</td><td class="desc">'+esc(o.regla)+'</td></tr>').join('')+
+    '</tbody></table></div></div>';
+
+  h += '<div class="panel"><h2>Margen por SKU y país</h2>'+
+    '<p class="desc">Mismo periodo. Margen = ingresos − comisión − logística − otros − unidades × coste. Antes de publicidad y fijos. «Sin coste» = falta el coste en Supabase, no es cero.</p>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>SKU</th><th>País</th><th class="r">Uds</th><th class="r">Ingresos</th><th class="r">Amazon</th><th class="r">Producto</th><th class="r">Margen</th><th class="r">€/ud</th></tr></thead><tbody>'+
+    (D.margen||[]).slice(0,30).map(m=>{
+      const am = vivoNum(m.comision)+vivoNum(m.logistica)+vivoNum(m.otros);
+      return '<tr><td>'+esc(m.sku)+'</td><td>'+esc(m.pais)+'</td><td class="r">'+num(vivoNum(m.unidades))+'</td><td class="r">'+vivoEur(vivoNum(m.ingreso))+
+        '</td><td class="r">'+vivoEur(am)+'</td><td class="r">'+(m.sin_coste?'<span class="pill warn">sin coste</span>':vivoEur(-vivoNum(m.coste_producto)))+
+        '</td><td class="r"><strong>'+(m.sin_coste?'—':vivoEur(vivoNum(m.margen)))+'</strong></td><td class="r">'+(m.sin_coste||!vivoNum(m.unidades)?'—':vivoEur(vivoNum(m.margen)/vivoNum(m.unidades)))+'</td></tr>';
+    }).join('')+'</tbody></table></div></div>';
+
+  h += '<div class="panel"><h2>Stock y cobertura (N10)</h2>'+
+    '<p class="desc">Stock de la última foto (pool europeo, disponibles + reservadas). Ritmo: ventas netas de <strong>todos los países</strong> en los 30 días hasta el '+esc(((D.cobertura||[])[0]||{}).ritmo_hasta||'—')+'. Fuera de 28-120 días, la norma N10 pide actuar.</p>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>SKU</th><th class="r">Stock</th><th class="r">Ventas 30 d</th><th class="r">Días</th><th>Estado</th></tr></thead><tbody>'+
+    (D.cobertura||[]).filter(c=>vivoNum(c.stock)>0).slice(0,40).map(c=>'<tr><td>'+esc(c.sku)+'</td><td class="r">'+num(vivoNum(c.stock))+'</td><td class="r">'+num(vivoNum(c.ventas_30))+'</td><td class="r">'+(c.dias===null?'—':num(vivoNum(c.dias)))+
+      '</td><td><span class="pill '+(c.bandera==='ok'?'go':c.bandera==='< 28 días'?'stop':'warn')+'">'+esc(c.bandera)+'</span></td></tr>').join('')+
+    '</tbody></table></div></div>';
+
+  const liq = vivoLiquidacion(D.recom, D.pedidos, D.inventario);
+  h += '<div class="panel"><h2>Liquidación</h2>'+
+    '<p class="desc">SKU declarados en liquidación. Precio: el de la última acción de precio ejecutada en la bandeja. Vendido: pedidos de España desde el '+VIVO_LIQ_INICIO+', importe con IVA y antes de comisiones (la caja real llega con la Finances API).</p>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>SKU</th><th class="r">Precio actual</th><th class="r">Stock</th><th class="r">Vendidas</th><th class="r">Importe</th></tr></thead><tbody>'+
+    liq.map(l=>'<tr><td>'+esc(l.sku)+'</td><td class="r">'+(l.precio===null?'—':vivoEur(l.precio))+'</td><td class="r">'+(l.stock===null?'—':num(l.stock))+'</td><td class="r">'+num(l.vendidas)+'</td><td class="r">'+vivoEur(l.importe)+'</td></tr>').join('')+
+    '</tbody></table></div></div>';
+
+  h += '<div class="panel"><h2>Reposicionamiento 18KOra (FBA0103)</h2>'+
+    '<p class="desc">Tope de pérdida 300 €, control el 18-dic, fin el 11-ene-2027 (AGENTES §3). <strong>El gasto de la campaña no está en Supabase</strong>: llega cuando se pida la Ads API. Hasta entonces lo mide el chat en la consola de anuncios y lo apunta en la bandeja.</p></div>';
+
+  h += '<div class="panel"><h2>Qué han hecho los agentes y qué ha pasado después</h2>'+
+    '<p class="desc">Acciones ejecutadas con SKU. Unidades de España (pedidos por API) en los 7, 14 y 30 días antes y después. «—» = la ventana aún no se ha cumplido. No separa el efecto de cada acción si coinciden varias en el mismo SKU.</p>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>#</th><th>Fecha</th><th>SKU</th><th>Acción</th><th class="r">7 d antes/después</th><th class="r">14 d</th><th class="r">30 d</th></tr></thead><tbody>'+
+    (D.efecto||[]).slice(0,30).map(e=>{
+      const par = (a,b)=> num(vivoNum(a))+' / '+(b===null||b===undefined?'—':num(vivoNum(b)));
+      return '<tr><td>'+e.id+'</td><td>'+esc(e.decidido)+'</td><td>'+esc(e.sku)+'</td><td>'+esc(e.accion)+'</td><td class="r">'+par(e.antes_7,e.despues_7)+'</td><td class="r">'+par(e.antes_14,e.despues_14)+'</td><td class="r">'+par(e.antes_30,e.despues_30)+'</td></tr>';
+    }).join('')+'</tbody></table></div></div>';
+  return h;
+}
+
 /* ── Sesión ──────────────────────────────────────────────────────────────── */
 function vivoSesion(){
   try{ return JSON.parse(localStorage.getItem(VIVO.claveSesion)||'null'); }catch(e){ return null; }
@@ -179,13 +315,21 @@ async function vivoCargar(){
   VIVO.cargando = true; VIVO.error=''; renderVivo();
   try{
     const hoy = new Date();
-    const [ventas, pedidos, inventario, recom, ingestas] = await Promise.all([
+    const [ventas, pedidos, inventario, recom, ingestas, cobertura, efecto, fijos] = await Promise.all([
       vivoRpc('amz_panel_ventas_dia', {p_desde: vivoHace(hoy, 200)}, token),
       vivoRpc('amz_panel_pedidos_dia', {p_desde: vivoHace(hoy, 40)}, token),
       vivoRpc('amz_panel_inventario', {}, token),
-      vivoRpc('amz_panel_recomendaciones', {p_limite: 30}, token),
-      vivoRpc('amz_panel_ingestas', {}, token)]);
-    VIVO.datos = {ventas, pedidos, inventario, recom, ingestas};
+      vivoRpc('amz_panel_recomendaciones', {p_limite: 400}, token),
+      vivoRpc('amz_panel_ingestas', {}, token),
+      vivoRpc('amz_panel_cobertura', {}, token),
+      vivoRpc('amz_panel_efecto_decisiones', {}, token),
+      vivoRpc('amz_panel_gastos_fijos', {}, token)]);
+    /* El margen se pide para los 30 días que acaban en el último día con
+       transacciones: después de ese día no hay comisiones medidas. */
+    const corte = (ventas||[]).reduce((m,f)=> f.dia>m?f.dia:m, '');
+    const desdeM = corte ? vivoDia(new Date(new Date(corte+'T12:00:00').getTime() - 29*86400000)) : vivoHace(hoy, 29);
+    const margen = corte ? await vivoRpc('amz_panel_margen_sku', {p_desde: desdeM, p_hasta: corte}, token) : [];
+    VIVO.datos = {ventas, pedidos, inventario, recom, ingestas, cobertura, efecto, fijos, margen, margenDesde:desdeM, margenHasta:corte};
     VIVO.cargado = new Date();
   }catch(e){
     if(e.permiso) VIVO.datos = null;
@@ -230,7 +374,7 @@ function vivoHtmlDatos(D, hoy){
   h += '<div class="panel"><h2>Decisiones de los agentes</h2>'+
     '<p class="desc">Las últimas 30 filas de la bandeja (<code>amz_recomendaciones</code>): lo que se ha propuesto o hecho, con su partida.</p>'+
     '<div class="tbl-wrap"><table class="grid"><thead><tr><th>#</th><th>Fecha</th><th>Módulo</th><th>SKU</th><th>País</th><th>Acción</th><th>Estado</th></tr></thead><tbody>'+
-    (D.recom||[]).map(r=>'<tr><td>'+r.id+'</td><td>'+esc(vivoFechaCorta(r.creada))+'</td><td>'+esc(r.modulo)+'</td><td>'+esc(r.sku||'')+'</td><td>'+esc(r.pais||'')+
+    (D.recom||[]).slice(0,30).map(r=>'<tr><td>'+r.id+'</td><td>'+esc(vivoFechaCorta(r.creada))+'</td><td>'+esc(r.modulo)+'</td><td>'+esc(r.sku||'')+'</td><td>'+esc(r.pais||'')+
       '</td><td>'+esc(r.accion)+'</td><td><span class="pill '+(r.estado==='ejecutada'?'go':r.estado==='propuesta'?'warn':'info')+'">'+esc(r.estado)+'</span></td></tr>').join('')+
     '</tbody></table></div></div>';
 
@@ -259,7 +403,7 @@ function renderVivo(){
     '<span>Datos leídos '+(VIVO.cargado? 'a las '+esc(vivoFechaCorta(VIVO.cargado)) : '—')+(VIVO.cargando?' · leyendo…':'')+'</span>'+
     '<button class="btn sm" onclick="VIVO.cargado=null;vivoCargar()">Actualizar</button>'+
     '<button class="btn sm" onclick="vivoSalir()">Cerrar sesión</button></div>';
-  if(VIVO.datos) h += vivoHtmlDatos(VIVO.datos, new Date());
+  if(VIVO.datos) h += vivoHtmlPortada(VIVO.datos, new Date()) + vivoHtmlDatos(VIVO.datos, new Date());
   el.innerHTML = h;
   const viejo = !VIVO.cargado || (Date.now()-VIVO.cargado.getTime() > 10*60*1000);
   if(viejo && !VIVO.cargando && !VIVO.error){

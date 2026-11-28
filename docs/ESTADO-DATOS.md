@@ -259,3 +259,73 @@ Todas estaban enteras en `main` (comparación `behind`, 0 commits propios). Se a
 | `noche/2026-10-02` | `b84b7cc` |
 | `reconstruccion/f1-datos` | `335fe6f` |
 | `tarde/2026-10-03` | `5576935` |
+
+---
+
+## Fase 2 del prompt maestro · vistas del negocio (28-nov, noche)
+
+*El prompt maestro nuevo (`seller-hub/PROMPT-MAESTRO-CODE.md`, 18:30) numera las
+fases de otra forma. Equivalencia: su fase 1 (acceso seguro) = la fase 2 de este
+documento; su fase 2 (vistas) es esta sección; su fase 4 (portada) va en la
+siguiente.*
+
+### Qué se hizo
+`servidor/sql/006_vistas_negocio.sql` (aplicada como `amz_006_vistas_negocio`):
+- `amz_panel_margen_sku(desde, hasta)`: margen por SKU y país con
+  comisión, logística, otros y coste de producto (`amz_costes`: SKU exacto, si
+  no la familia de prefijo más largo; `amzn.gr.<SKU>-…` cuesta lo de su SKU
+  base). **Sin coste → margen NULL y `sin_coste = true`**, nunca cero.
+- `amz_panel_cobertura()`: días de stock con el ritmo de **todos los países**
+  (30 días hasta el último día de transacciones) y banderas N10.
+- `amz_panel_efecto_decisiones()`: unidades de España 7/14/30 días antes y
+  después de cada acción ejecutada con SKU; NULL si la ventana no se ha cumplido.
+- `amz_coste_unidad()` es interna: nadie la puede llamar por la API.
+
+### Qué se verificó (contra la base)
+| Caso | Cálculo a mano | Vista |
+|---|---|---|
+| FBA0500 ES, octubre | 16 uds; 247,96 − 28,29 − 86,48 − 0,81 − 16 × 3,48 = **76,70 €** | 16 uds, 76,70 € |
+| `amzn.gr.FBA0103-…` | coste de FBA0103 = 2,83 | 2,83 |
+| FBA0101 (sin coste) | margen desconocido | `sin_coste`, margen NULL |
+| Cobertura FBA0500 | 144 / (27/30) = 160 días → > 120 | 160, «> 120 días» |
+| Otro usuario y llamada directa a `amz_coste_unidad` | denegado | `42501` |
+
+**Hallazgo:** con el ritmo de los cuatro países, FBA0500 tiene **160 días** de
+cobertura, no los 270 que calculaba el Analista solo con España (fila 40 de la
+bandeja). Sigue fuera del tope de 120 de N10.
+
+### Qué NO hacen
+- **La publicidad no se reparte por SKU:** en las transacciones llega como
+  factura de la cuenta. ACOS por producto necesita la Ads API.
+- **No hay margen después del último día de transacciones (23-nov)** hasta que
+  entre la Finances API.
+
+---
+
+## Fase 4 del prompt maestro · portada en «En vivo» (28-nov, noche)
+
+### Qué se hizo
+Encima de lo que ya enseñaba «En vivo»:
+- **El negocio en números**, 30 días hasta el último día con transacciones:
+  ingresos, margen de producto (solo SKU con coste, dicho en pantalla),
+  publicidad y TACOS, tarifas de cuenta, fijos (470 €/mes) y **neto**.
+- **Nota 0-10 por indicador con su regla escrita al lado:** margen neto
+  (−15 % = 0, +15 % = 10), TACOS (≥ 30 % = 0, ≤ 9 % = 10), cobertura de FBA0500
+  y FBA0103 (N10) y datos al día; nota global = media.
+- **Margen por SKU y país**, **stock y cobertura**, **liquidación** (los 9 SKU
+  declarados: precio de la última acción ejecutada, stock, vendido en España
+  desde el 27-nov), **reposicionamiento** (tope y fechas; el gasto no está en
+  Supabase y lo dice) y **efecto de las decisiones** a 7/14/30 días.
+
+### Qué se verificó
+- `tests/vivo.test.js`: 56 comprobaciones con la aritmética en la cabecera
+  (neto −456,80; notas 0 / 6,7 / 7,5 / 5 → 4,8; precio de liquidación de la
+  acción más reciente; fijos vencidos fuera; publicidad fuera de periodo fuera).
+- **En rojo:** contando los fijos vencidos y tomando la acción de precio más
+  antigua, 3 fallos con su motivo; restaurado, verde.
+- Suite completa: **40 suites · 1.601 comprobaciones · 0 fallos**.
+
+### Qué queda
+- Verificación en la URL servida con la sesión de Juancho (enlace mágico).
+- Fase 3 del prompt (alimentar los módulos de siempre desde Supabase y bajar
+  los 5,5 s por clic), fase 5 (ingesta), 6 (agentes), 7 (deuda) y 8 (cierre).

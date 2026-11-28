@@ -37,6 +37,27 @@
 
    FRESCURA: inventario ok hoy (0 días, verde); pedidos ok hace 3 días (rojo);
              informe con error (rojo).
+
+   PORTADA (vivoNegocio y vivoNotas), periodo 25-oct → 23-nov:
+     margen FBA0500 ES: ingresos 200, margen 73,20 (200 − 30 − 60 − 2 − 10 × 3,48)
+     FBA0101 ES: ingresos 50, SIN COSTE → no suma margen
+     ventas del periodo: tarifa de cuenta −20 (10-nov), publicidad −40 (15-nov);
+       una publicidad de −999 el 1-oct queda FUERA del periodo
+     fijos: 470 activo; uno de 100 que acabó el 1-ene-2026 NO cuenta
+       ingresos 250 · margen 73,20 · cuenta −20 · publicidad −40 · fijos 470
+       neto = 73,20 − 20 − 40 − 470 = −456,80
+       % neto = −456,80 / 250 = −182,7 %      → nota 0 (tramo −15 %…+15 %)
+       TACOS  = 40 / 250 = 16 %                → nota (0,30 − 0,16)/(0,30 − 0,09) × 10 = 6,7
+     cobertura: FBA0500 «> 120 días» = 5; FBA0103 «ok» = 10 → 7,5
+     datos al día: inventario sí, pedidos no → 5
+     nota global = (0 + 6,7 + 7,5 + 5) / 4 = 4,8
+
+   LIQUIDACIÓN (vivoLiquidacion):
+     FBA0111: acción 30 «8,99 → 7,99 € (−20 % sobre 9,99)» y acción 78
+       «Precio 7,99 → 5,99 €», las dos ejecutadas → precio actual 5,99 (la más reciente)
+       stock 50 + 10 = 60; pedidos 27-nov 2 uds 11,98 € (cuentan) y 26-nov 1 ud
+       (antes del inicio, no cuenta) → 2 vendidas, 11,98 €
+     FBANS0105: acción 91 «aprobada», no ejecutada → precio «—» (null)
    ═══════════════════════════════════════════════════════════════════════════ */
 'use strict';
 const { chromium } = require('playwright');
@@ -72,6 +93,30 @@ const INGESTAS = [
   {id_hub:'inventario', estado:'ok', cuando:'2026-11-28T05:17:00Z', mercados:['ES']},
   {id_hub:'pedidos', estado:'ok', cuando:'2026-11-25T05:17:00Z', mercados:['ES']},
   {id_hub:'informe:X', estado:'error', cuando:'2026-11-27T06:00:00Z', mercados:['ES']}];
+const MARGEN = [
+  {sku:'FBA0500', pais:'ES', unidades:10, ingreso:200, comision:-30, logistica:-60, otros:-2, coste_unidad:3.48, coste_producto:34.80, margen:73.20, sin_coste:false},
+  {sku:'FBA0101', pais:'ES', unidades:4, ingreso:50, comision:-7, logistica:-12, otros:0, coste_unidad:null, coste_producto:null, margen:null, sin_coste:true}];
+const VENTAS_P = [
+  {dia:'2026-11-10', pais:'ES', sku:'(cuenta)', tipo:'tarifa', unidades:0, ingreso:0, comision:0, logistica:-20, otros:0},
+  {dia:'2026-11-15', pais:'ES', sku:null, tipo:'publicidad', unidades:0, ingreso:0, comision:0, logistica:0, otros:-40},
+  {dia:'2026-11-12', pais:'ES', sku:'FBA0500', tipo:'venta', unidades:3, ingreso:60, comision:-9, logistica:-18, otros:0},
+  {dia:'2026-10-01', pais:'ES', sku:null, tipo:'publicidad', unidades:0, ingreso:0, comision:0, logistica:0, otros:-999}];
+const FIJOS = [{concepto:'Fijos', importe_mes:470, desde:'2025-10-01', hasta:null},
+               {concepto:'Viejo', importe_mes:100, desde:'2025-01-01', hasta:'2026-01-01'}];
+const COBERTURA = [
+  {sku:'FBA0500', stock:144, ventas_30:27, dias:160, bandera:'> 120 días', ritmo_hasta:'2026-11-23'},
+  {sku:'FBA0103', stock:32, ventas_30:12, dias:80, bandera:'ok', ritmo_hasta:'2026-11-23'},
+  {sku:'FBA0999', stock:15, ventas_30:0, dias:null, bandera:'sin ventas', ritmo_hasta:'2026-11-23'}];
+const EFECTO = [{id:37, decidido:'2026-11-27', modulo:'auditor', sku:'FBA0500', accion:'Título nuevo', estado:'ejecutada',
+  antes_7:4, despues_7:null, antes_14:8, despues_14:null, antes_30:16, despues_30:null}];
+const RECOM_LIQ = [
+  {id:30, sku:'FBA0111', modulo:'precios', estado:'ejecutada', accion:'Liquidación semana 1 completa: 8,99 → 7,99 € (−20 % sobre 9,99)', creada:'2026-11-27T00:07:00Z'},
+  {id:78, sku:'FBA0111', modulo:'precio', estado:'ejecutada', accion:'Precio 7,99 → 5,99 €', creada:'2026-11-28T10:15:00Z'},
+  {id:91, sku:'FBANS0105', modulo:'precio', estado:'aprobada', accion:'Bajar precio de oferta 11,99 → 7,49 €', creada:'2026-11-28T10:15:00Z'}];
+const PEDIDOS_LIQ = [
+  {dia:'2026-11-27', sku:'FBA0111', estado:'Shipped', unidades:2, importe:11.98},
+  {dia:'2026-11-26', sku:'FBA0111', estado:'Shipped', unidades:1, importe:7.99}];
+const INV_LIQ = [{sku:'FBA0111', disponibles:50, reservadas:10}];
 const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0500', pais:'ES',
   accion:'<img src=x onerror=alert(1)> título', estado:'ejecutada'}];
 
@@ -89,7 +134,8 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
     if(modo==='denegado') return route.fulfill({status:403, contentType:'application/json', body:'{"code":"42501","message":"acceso denegado"}'});
     const f = url.split('/rpc/')[1] || '';
     const body = {amz_panel_ventas_dia:VENTAS, amz_panel_pedidos_dia:PEDIDOS, amz_panel_inventario:INVENTARIO,
-                  amz_panel_recomendaciones:RECOM, amz_panel_ingestas:INGESTAS}[f];
+                  amz_panel_recomendaciones:RECOM, amz_panel_ingestas:INGESTAS, amz_panel_margen_sku:MARGEN,
+                  amz_panel_cobertura:COBERTURA, amz_panel_efecto_decisiones:EFECTO, amz_panel_gastos_fijos:FIJOS}[f];
     return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(body||[])});
   });
   await page.goto('file://' + path.resolve(__dirname,'..','index.html'));
@@ -126,6 +172,34 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   check('frescura · pedidos de hace 3 días en rojo', fr.pedidos && fr.pedidos.vieja===true && fr.pedidos.dias===3);
   check('frescura · informe con error en rojo', fr['informe:X'] && fr['informe:X'].vieja===true);
 
+  console.log('\n1b · Portada: negocio, notas y liquidación');
+  const q = await page.evaluate(([M,V,F,C,G,R,P,I])=>{
+    const hoy = new Date(2026,10,28,12,0,0);
+    const neg = vivoNegocio({margen:M, ventas:V, fijos:F, margenDesde:'2026-10-25', margenHasta:'2026-11-23'});
+    const notas = vivoNotas(neg, C, vivoFrescura(G, hoy));
+    return {neg, notas, liq:vivoLiquidacion(R,P,I), px:vivoPrecioDeAccion('Liquidación semana 1 completa: 8,99 → 7,99 € (−20 % sobre 9,99)')};
+  }, [MARGEN, VENTAS_P, FIJOS, COBERTURA, INGESTAS, RECOM_LIQ, PEDIDOS_LIQ, INV_LIQ]);
+  check('ingresos 250 (con y sin coste)', near(q.neg.ingresos,250), q.neg.ingresos);
+  check('margen solo de SKU con coste: 73,20', near(q.neg.margenCC,73.2), q.neg.margenCC);
+  check('FBA0101 listado como sin coste (50 €)', q.neg.sinCoste.join()==='FBA0101' && near(q.neg.ingresosSinCoste,50));
+  check('tarifas de cuenta −20', near(q.neg.cuenta,-20), q.neg.cuenta);
+  check('publicidad −40 (la de −999 del 1-oct fuera)', near(q.neg.publicidad,-40), q.neg.publicidad);
+  check('fijos 470 (el que acabó en enero no cuenta)', near(q.neg.fijos,470), q.neg.fijos);
+  check('neto −456,80', near(q.neg.neto,-456.8), q.neg.neto);
+  const nota = k => (q.notas.indicadores.filter(o=>o.indicador===k)[0]||{}).nota;
+  check('nota margen neto 0', nota('Margen neto')===0, nota('Margen neto'));
+  check('nota TACOS 6,7', nota('Publicidad (TACOS)')===6.7, nota('Publicidad (TACOS)'));
+  check('nota cobertura 7,5', nota('Cobertura FBA0500 y FBA0103')===7.5, nota('Cobertura FBA0500 y FBA0103'));
+  check('nota datos al día 5', nota('Datos al día')===5, nota('Datos al día'));
+  check('nota global 4,8', q.notas.global===4.8, q.notas.global);
+  check('cada nota enseña su regla', q.notas.indicadores.every(o=>o.regla && o.regla.length>10));
+  check('precio leído de la acción: 7,99', near(q.px,7.99), q.px);
+  const l111 = q.liq.filter(l=>l.sku==='FBA0111')[0], lns = q.liq.filter(l=>l.sku==='FBANS0105')[0];
+  check('FBA0111 precio actual 5,99 (la acción más reciente)', l111 && near(l111.precio,5.99), l111&&l111.precio);
+  check('FBA0111 stock 60, 2 vendidas, 11,98 € (el 26-nov no cuenta)', l111 && l111.stock===60 && l111.vendidas===2 && near(l111.importe,11.98));
+  check('FBANS0105 sin precio: la acción solo está aprobada', lns && lns.precio===null);
+  check('los 9 SKU declarados salen', q.liq.length===9, q.liq.length);
+
   console.log('\n2 · Sin sesión: no se pide nada a Supabase');
   await page.evaluate(()=>{ localStorage.removeItem('aresstore_sb_sesion'); VIVO.datos=null; VIVO.cargado=null; VIVO.error=''; VIVO.aviso=''; go('vivo'); });
   await page.waitForTimeout(300);
@@ -141,12 +215,15 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   check('guarda la sesión del enlace', ses.s && ses.s.access_token==='tokA' && ses.s.refresh_token==='tokR');
   check('limpia el token de la barra de direcciones', ses.h==='', ses.h);
   const rpc = llamadas.filter(l=>/\/rpc\//.test(l.url));
-  check('pide las 5 funciones', rpc.length===5, rpc.map(l=>l.url.split('/rpc/')[1]).join(','));
+  check('pide las 9 funciones', rpc.length===9, rpc.map(l=>l.url.split('/rpc/')[1]).join(','));
   check('con la clave publicable, nunca service_role', rpc.every(l=>/^sb_publishable_/.test(l.apikey||'')), rpc[0]&&rpc[0].apikey);
   check('con el token de la sesión', rpc.every(l=>l.auth==='Bearer tokA'));
   const txt = await page.evaluate(()=>document.getElementById('vivoCuerpo').innerText);
   check('pinta el stock 156', /156/.test(txt));
   check('avisa de las uds pendientes sin precio', /falta el precio de 2 uds pendientes/.test(txt));
+  check('portada con nota global', /El negocio en números · nota/.test(txt));
+  check('margen por SKU marca «sin coste»', /sin coste/.test(txt));
+  check('dice que el gasto del reposicionamiento no está en Supabase', /no está en Supabase/.test(txt));
   check('pinta «Neto antes de coste» y no «beneficio» como cifra', /Neto antes de coste/.test(txt));
   check('dice la fecha de corte del dinero (2026-11-02)', /hasta el 2026-11-02/.test(txt));
   check('dice que los pedidos son solo de España', /Solo España/.test(txt));

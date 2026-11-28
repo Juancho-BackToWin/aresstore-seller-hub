@@ -27,8 +27,10 @@
      30-oct FBA0103 Shipped  1 ud  15 €   → 30 (borde de 30 días)
      29-oct FBA0103 Shipped  5 uds 75 €   → fuera
      27-nov FBA0103 Canceled 4 uds        → fuera (cancelado)
+     26-nov FBA0111 Pending  2 uds SIN PRECIO (null) → cuentan en 7 y 30 días;
+                                            importe 0 y 2 uds «sin precio»
        FBA0500: 7 días 3, 30 días 6, 120 €;  FBA0103: 0 / 1, 15 €
-       total: 7 días 3, 30 días 7, 135 €
+       total: 7 días 5, 30 días 9, 135 € y 2 uds pendientes sin precio
 
    STOCK (amz_panel_inventario): FBA0500 116/28, FBA0103 30/2, FBA0999 10/0
        disponibles 156, 3 SKU
@@ -60,7 +62,8 @@ const PEDIDOS = [
   {dia:'2026-11-21', pais:'ES', sku:'FBA0500', estado:'Shipped', pedidos:3, unidades:3, importe:60},
   {dia:'2026-10-30', pais:'ES', sku:'FBA0103', estado:'Shipped', pedidos:1, unidades:1, importe:15},
   {dia:'2026-10-29', pais:'ES', sku:'FBA0103', estado:'Shipped', pedidos:5, unidades:5, importe:75},
-  {dia:'2026-11-27', pais:'ES', sku:'FBA0103', estado:'Canceled', pedidos:1, unidades:4, importe:0}];
+  {dia:'2026-11-27', pais:'ES', sku:'FBA0103', estado:'Canceled', pedidos:1, unidades:4, importe:0},
+  {dia:'2026-11-26', pais:'ES', sku:'FBA0111', estado:'Pending', pedidos:2, unidades:2, importe:null}];
 const INVENTARIO = [
   {fecha_foto:'2026-11-28', sku:'FBA0500', asin:'B0DJCCM1D6', disponibles:116, reservadas:28, entrantes:0, no_vendibles:0},
   {fecha_foto:'2026-11-28', sku:'FBA0103', asin:'B0D7CSXHQJ', disponibles:30, reservadas:2, entrantes:0, no_vendibles:0},
@@ -112,7 +115,8 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   check('FBA0500 · 7 días 3 uds (borde del 22 incluido)', s500.u7===3, s500.u7);
   check('FBA0500 · 30 días 6 uds, 120 €', s500.u30===6 && near(s500.importe30,120), s500.u30+' / '+s500.importe30);
   check('FBA0103 · 30 días 1 ud (borde 30-oct dentro, 29-oct fuera, cancelado fuera)', s103.u30===1 && s103.u7===0, s103.u7+' / '+s103.u30);
-  check('total · 7 días 3, 30 días 7, 135 €', r.pe.total.u7===3 && r.pe.total.u30===7 && near(r.pe.total.importe30,135),
+  check('pendientes sin precio · 2 uds de FBA0111 (sin precio)', r.pe.total.sinPrecio30===2, r.pe.total.sinPrecio30);
+  check('total · 7 días 5, 30 días 9 (con las 2 pendientes), 135 €', r.pe.total.u7===5 && r.pe.total.u30===9 && near(r.pe.total.importe30,135),
         r.pe.total.u7+' / '+r.pe.total.u30+' / '+r.pe.total.importe30);
   check('último pedido 28-nov', r.pe.total.ultimoDia==='2026-11-28', r.pe.total.ultimoDia);
   check('stock · 156 disponibles, 3 SKU', r.st.disponibles===156 && r.st.skus===3, r.st.disponibles+' / '+r.st.skus);
@@ -142,6 +146,7 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   check('con el token de la sesión', rpc.every(l=>l.auth==='Bearer tokA'));
   const txt = await page.evaluate(()=>document.getElementById('vivoCuerpo').innerText);
   check('pinta el stock 156', /156/.test(txt));
+  check('avisa de las uds pendientes sin precio', /falta el precio de 2 uds pendientes/.test(txt));
   check('pinta «Neto antes de coste» y no «beneficio» como cifra', /Neto antes de coste/.test(txt));
   check('dice la fecha de corte del dinero (2026-11-02)', /hasta el 2026-11-02/.test(txt));
   check('dice que los pedidos son solo de España', /Solo España/.test(txt));

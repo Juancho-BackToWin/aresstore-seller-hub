@@ -131,6 +131,12 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   await page.route('https://hqmshjjhzwkuumoiksou.supabase.co/**', async route => {
     const url = route.request().url(); const h = route.request().headers();
     llamadas.push({url, apikey:h['apikey'], auth:h['authorization']||''});
+    if(/grant_type=password/.test(url)){
+      const b = JSON.parse(route.request().postData()||'{}');
+      llamadas.push({url, password:b.password});
+      return b.password==='buena' ? route.fulfill({status:200, contentType:'application/json', body:JSON.stringify({access_token:'tokP', refresh_token:'refP', expires_in:3600})})
+                                  : route.fulfill({status:400, contentType:'application/json', body:'{"error_description":"Invalid login credentials"}'});
+    }
     if(modo==='denegado') return route.fulfill({status:403, contentType:'application/json', body:'{"code":"42501","message":"acceso denegado"}'});
     const f = url.split('/rpc/')[1] || '';
     const body = {amz_panel_ventas_dia:VENTAS, amz_panel_pedidos_dia:PEDIDOS, amz_panel_inventario:INVENTARIO,
@@ -206,6 +212,19 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   const sinSesion = await page.evaluate(()=>document.getElementById('vivoCuerpo').innerText);
   check('enseña «Mandarme el enlace»', /Mandarme el enlace/.test(sinSesion));
   check('ninguna llamada a las funciones sin sesión', llamadas.filter(l=>/\/rpc\//.test(l.url)).length===0, llamadas.length);
+
+  console.log('\n2b · Entrar con contraseña');
+  await page.evaluate(()=>{ document.getElementById('vivoClave').value='mala'; return vivoEntrarContrasena(); });
+  await page.waitForTimeout(200);
+  const mal = await page.evaluate(()=>({t:document.getElementById('vivoCuerpo').innerText, s:localStorage.getItem('aresstore_sb_sesion')}));
+  check('contraseña mala: dice que no ha podido entrar y no guarda sesión', /No se ha podido entrar/.test(mal.t) && !mal.s);
+  await page.evaluate(()=>{ document.getElementById('vivoClave').value='buena'; return vivoEntrarContrasena(); });
+  await page.waitForTimeout(500);
+  const bien = await page.evaluate(()=>({s:JSON.parse(localStorage.getItem('aresstore_sb_sesion')||'null'), all:JSON.stringify(localStorage)}));
+  check('contraseña buena: guarda el token', bien.s && bien.s.access_token==='tokP');
+  check('la contraseña no se guarda en el navegador', !/buena/.test(bien.all));
+  await page.evaluate(()=>{ localStorage.removeItem('aresstore_sb_sesion'); VIVO.datos=null; VIVO.cargado=null; VIVO.error=''; VIVO.aviso=''; });
+  llamadas.length = 0;
 
   console.log('\n3 · Vuelta del enlace mágico y lectura');
   await page.evaluate(()=>{ location.hash = '#access_token=tokA&refresh_token=tokR&expires_in=3600&token_type=bearer';

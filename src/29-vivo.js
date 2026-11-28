@@ -298,6 +298,25 @@ async function vivoPedirEnlace(){
   }catch(e){ VIVO.aviso=''; VIVO.error = 'No se ha podido enviar el enlace: '+e.message; }
   renderVivo();
 }
+/* Entrar con la contraseña de la cuenta (la misma de control.grupoarestora.com:
+   el proyecto comparte Auth). La escribe Juancho en su navegador; no se guarda,
+   solo el token que devuelve Supabase. El acceso a los datos lo sigue decidiendo
+   amz_exigir_titular() en el servidor. */
+async function vivoEntrarContrasena(){
+  const c = document.getElementById('vivoCorreo'), k = document.getElementById('vivoClave');
+  const correo = (c && c.value || VIVO.correo).trim(), clave = k ? k.value : '';
+  if(!clave){ VIVO.error='Escribe la contraseña.'; renderVivo(); return; }
+  VIVO.error=''; VIVO.aviso='Entrando…'; renderVivo();
+  try{
+    const r = await fetch(VIVO.url+'/auth/v1/token?grant_type=password', {method:'POST',
+      headers:{'apikey':VIVO.clave,'Content-Type':'application/json'}, body:JSON.stringify({email:correo, password:clave})});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok || !j.access_token) throw new Error(j.error_description || j.msg || ('código '+r.status));
+    vivoGuardarSesion({access_token:j.access_token, refresh_token:j.refresh_token,
+      expires_at: Math.floor(Date.now()/1000) + (j.expires_in||3600)});
+    VIVO.aviso='Sesión iniciada.'; VIVO.cargado=null; renderVivo(); vivoCargar();
+  }catch(e){ VIVO.aviso=''; VIVO.error='No se ha podido entrar: '+e.message; renderVivo(); }
+}
 function vivoSalir(){ vivoGuardarSesion(null); VIVO.datos=null; VIVO.cargado=null; VIVO.aviso='Sesión cerrada.'; renderVivo(); }
 
 async function vivoRpc(nombre, args, token){
@@ -394,9 +413,11 @@ function renderVivo(){
   if(VIVO.aviso) h += '<div class="panel"><strong>'+esc(VIVO.aviso)+'</strong></div>';
   if(!s){
     h += '<div class="panel"><h2>Entrar</h2>'+
-      '<p class="desc">Los datos del negocio solo se enseñan con tu sesión. Te mando un enlace al correo; ábrelo en este navegador y vuelves aquí con la sesión hecha.</p>'+
+      '<p class="desc">Los datos del negocio solo se enseñan con tu sesión. Entra con la contraseña de tu cuenta o pide un enlace al correo y ábrelo en este navegador.</p>'+
       '<div class="row-2"><div class="field"><label>Correo</label><input type="email" id="vivoCorreo" value="'+esc(VIVO.correo)+'"></div></div>'+
-      '<button class="btn primary" onclick="vivoPedirEnlace()">Mandarme el enlace</button></div>';
+      '<div class="row-2"><div class="field"><label>Contraseña <span class="hint">la de control.grupoarestora.com</span></label><input type="password" id="vivoClave" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')vivoEntrarContrasena()"></div></div>'+
+      '<button class="btn primary" onclick="vivoEntrarContrasena()">Entrar</button> '+
+      '<button class="btn" onclick="vivoPedirEnlace()">Mandarme el enlace</button></div>';
     el.innerHTML = h; return;
   }
   h += '<div class="panel" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">'+

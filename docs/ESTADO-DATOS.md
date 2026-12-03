@@ -499,3 +499,64 @@ Auth (redirect permitido, enlace enviado con 200), pero no de punta a punta.
 - €/ud positivo con unidades netas negativas (FBA0127 DE salía +7,47 €).
 - Decimales con punto en notas y TACOS («4.8», «21.5 %»).
 Las dos pruebas nuevas se vieron en rojo con el código anterior.
+
+## Fase 5 del prompt maestro · el dinero desde el 24-nov (3-dic-2026)
+
+### Qué se hizo
+- Función nueva **`amz-finanzas`** (`servidor/supabase/functions/amz-finanzas/`,
+  desplegada como versión 4) sobre la **Finances API 2024-06-19**
+  (`/finances/2024-06-19/transactions`). Escribe en `amz_ventas_linea` con el
+  mismo reparto de columnas que el cargador de ficheros, un documento
+  `spapi/finanzas/<día>` por día, y registra cada pasada en `amz_ingestas`
+  (`id_hub = 'finanzas'`).
+- **Tarea diaria** `amz-finanzas-diario` (`jobid 2`, 05:47 UTC, últimos 10 días):
+  `servidor/sql/007_finanzas_cron.sql`.
+- **Carga inicial:** 58 líneas del 24-nov al 3-dic (61 unidades vendidas en ES,
+  IT, FR, DE, BE y NL). Ninguna de antes del 24-nov.
+
+### Dos trampas medidas antes de escribir nada
+1. **La Finances API v0 fecha cada venta el día en que Amazon libera el
+   dinero** (unos 7 días después de la entrega), no el día de la transacción
+   como el informe. Con la v0 la frontera del 24-nov habría duplicado las ventas
+   de mediados de noviembre. Se descartó.
+2. **La 2024-06-19 trae cada venta dos veces:** una con su fecha real (estado
+   `DEFERRED` o `DEFERRED_RELEASED`) y otra el día de la liberación (estado
+   `RELEASED` con el identificador `DEFERRED_TRANSACTION_ID`). La segunda se
+   descarta (`esCopiaDeLiberacion`).
+
+### Qué se verificó (contra el informe de transacciones real, 1-23 nov)
+| | API (sin escribir) | Informe |
+|---|---|---|
+| Ventas ES / IT / FR / DE (uds) | 46 / 13 / 7 / 1 | 46 / 13 / 7 / 1 |
+| Total neto ventas ES | 357,69 € | 357,69 € |
+| Reembolsos, tarifas, publicidad y ajustes ES/IT/FR/DE | iguales al céntimo en las cinco columnas | |
+
+Única diferencia: 2,47 € de ventas ES que la API llama «Other» y el informe
+mete en el ingreso; el total de la línea es el mismo. La API trae además ventas
+de BE, NL e IE que el informe no tenía porque esas tiendas nunca se
+descargaron.
+
+Suite `tests/finanzas.test.js` (25 comprobaciones), con dos transacciones reales
+del 12-nov anonimizadas; **vista en rojo** quitando el filtro de copias, metiendo
+la caja en ajustes y quitando el envío del ingreso.
+Suite completa: **41 suites · 1.630 comprobaciones · 0 fallos**.
+
+### Qué NO hace
+- Movimientos de caja (transferencias al banco, reservas, deudas compensadas
+  entre cuentas) no se escriben: se cuentan en `amz_ingestas.registro.caja`.
+- La publicidad llega como factura de la cuenta por país, no por SKU ni por
+  campaña: el ACOS por producto sigue necesitando la Ads API.
+- Del pedido no guarda nada; la referencia es una huella del `transactionId`.
+
+### Primer dato del negocio que sale de aquí (24-nov a 3-dic, medido)
+Ventas netas de comisión y logística: **+164,80 €**; publicidad facturada en esos
+días: **−166,91 €**; resultado **−21,13 € antes del coste de producto y de los
+fijos**. Ojo al leerlo: la publicidad se factura por bloques (114,04 € en ES el
+2-dic) y no tiene por qué corresponder exactamente a esos diez días.
+
+### Pendiente
+- Borrar la función temporal **`amz-sonda`** (la usé para medir la API; protegida
+  con la misma clave). Necesita OK de Juancho.
+- Cobertura de stock: suma reservadas, que incluyen pedidos ya vendidos
+  (FBA0500: 160 días frente a ~128 sin ellas). Para afinarla, el recolector de
+  inventario tiene que guardar el desglose de reservadas.

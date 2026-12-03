@@ -468,3 +468,34 @@ está abierta por ella**, así que no la toco. Un dato que le sirve: su filtro
 `/^precio/` sobre `modulo` atrapa `precio` y `precios`, pero no cubre `ppc`
 frente a `publicidad`, y su tabla de decisiones pinta los 13 nombres en bruto.
 El arreglo sigue siendo normalizar en el SQL.
+
+---
+
+## Verificación de la portada con los datos reales (3-dic-2026)
+
+Juancho no puede abrir el correo de juancho@grupoarestora.com en tec12, ni
+entrar con contraseña en esa cuenta, y pidió que lo verificara yo. Método:
+1. Las 9 funciones `amz_panel_*` se ejecutaron en la base **con la sesión del
+   titular simulada** y con los mismos parámetros que pide la pantalla.
+2. Ese resultado se sirvió a la **misma compilación publicada** (`v0.7.0 ·
+   2026-11-28 18:55 UTC`) en un navegador sin conexión a Supabase, y se leyó la
+   pantalla.
+3. Cada cifra se contrastó con consultas directas a las tablas.
+
+| Bloque | En pantalla | Consulta directa |
+|---|---|---|
+| Ingresos 25-oct → 23-nov | 1.001,97 € | 1.001,97 € |
+| Margen de producto (SKU con coste) | 100,32 € | 100,32 € |
+| Publicidad / tarifas de cuenta | −215,69 € / −96,33 € | −215,69 € / −96,33 € |
+| Neto tras fijos | −681,70 € | 100,32 − 96,33 − 215,69 − 470 = −681,70 € |
+| FBA0103 ES | 13 uds, 42,50 € | 164,40 − 85,11 − 13 × 2,83 = 42,50 € |
+| Cobertura FBA0500 | 143 uds, 27 ventas, 159 días | 143 / (27/30) = 158,9 |
+
+**Lo que no cubre:** el inicio de sesión real en la URL servida con la cuenta de
+Juancho (enlace mágico y contraseña). Está probado con la suite y con Supabase
+Auth (redirect permitido, enlace enviado con 200), pero no de punta a punta.
+
+**Fallos encontrados en esta verificación y corregidos (PR siguiente):**
+- €/ud positivo con unidades netas negativas (FBA0127 DE salía +7,47 €).
+- Decimales con punto en notas y TACOS («4.8», «21.5 %»).
+Las dos pruebas nuevas se vieron en rojo con el código anterior.

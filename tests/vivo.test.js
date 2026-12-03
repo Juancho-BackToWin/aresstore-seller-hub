@@ -95,7 +95,8 @@ const INGESTAS = [
   {id_hub:'informe:X', estado:'error', cuando:'2026-11-27T06:00:00Z', mercados:['ES']}];
 const MARGEN = [
   {sku:'FBA0500', pais:'ES', unidades:10, ingreso:200, comision:-30, logistica:-60, otros:-2, coste_unidad:3.48, coste_producto:34.80, margen:73.20, sin_coste:false},
-  {sku:'FBA0101', pais:'ES', unidades:4, ingreso:50, comision:-7, logistica:-12, otros:0, coste_unidad:null, coste_producto:null, margen:null, sin_coste:true}];
+  {sku:'FBA0101', pais:'ES', unidades:4, ingreso:50, comision:-7, logistica:-12, otros:0, coste_unidad:null, coste_producto:null, margen:null, sin_coste:true},
+  {sku:'FBA0127', pais:'DE', unidades:-1, ingreso:-11.24, comision:1.47, logistica:0, otros:0, coste_unidad:2.3, coste_producto:-2.30, margen:-7.47, sin_coste:false}];
 const VENTAS_P = [
   {dia:'2026-11-10', pais:'ES', sku:'(cuenta)', tipo:'tarifa', unidades:0, ingreso:0, comision:0, logistica:-20, otros:0},
   {dia:'2026-11-15', pais:'ES', sku:null, tipo:'publicidad', unidades:0, ingreso:0, comision:0, logistica:0, otros:-40},
@@ -181,7 +182,7 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   console.log('\n1b · Portada: negocio, notas y liquidación');
   const q = await page.evaluate(([M,V,F,C,G,R,P,I])=>{
     const hoy = new Date(2026,10,28,12,0,0);
-    const neg = vivoNegocio({margen:M, ventas:V, fijos:F, margenDesde:'2026-10-25', margenHasta:'2026-11-23'});
+    const neg = vivoNegocio({margen:M.filter(m=>m.sku!=='FBA0127'), ventas:V, fijos:F, margenDesde:'2026-10-25', margenHasta:'2026-11-23'});
     const notas = vivoNotas(neg, C, vivoFrescura(G, hoy));
     return {neg, notas, liq:vivoLiquidacion(R,P,I), px:vivoPrecioDeAccion('Liquidación semana 1 completa: 8,99 → 7,99 € (−20 % sobre 9,99)')};
   }, [MARGEN, VENTAS_P, FIJOS, COBERTURA, INGESTAS, RECOM_LIQ, PEDIDOS_LIQ, INV_LIQ]);
@@ -241,6 +242,9 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   check('pinta el stock 156', /156/.test(txt));
   check('avisa de las uds pendientes sin precio', /falta el precio de 2 uds pendientes/.test(txt));
   check('portada con nota global', /El negocio en números · nota/.test(txt));
+  check('decimales con coma (nota y TACOS), nunca con punto', !/nota \d+\.\d/.test(txt) && !/TACOS \d+\.\d/.test(txt), (txt.match(/TACOS [^ ]+/)||[''])[0]);
+  const fila127 = await page.evaluate(()=>{ const tr=[...document.querySelectorAll('#vivoCuerpo tr')].find(r=>/FBA0127/.test(r.innerText)&&/DE/.test(r.innerText)); return tr?tr.innerText:''; });
+  check('€/ud no sale positivo con unidades netas negativas (FBA0127 DE)', /—\s*$/.test(fila127.trim()), fila127.replace(/\s+/g,' '));
   check('margen por SKU marca «sin coste»', /sin coste/.test(txt));
   check('dice que el gasto del reposicionamiento no está en Supabase', /no está en Supabase/.test(txt));
   check('pinta «Neto antes de coste» y no «beneficio» como cifra', /Neto antes de coste/.test(txt));

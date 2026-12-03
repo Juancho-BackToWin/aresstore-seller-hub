@@ -134,7 +134,7 @@ async function leer(tk: string, pais: string) {
     out[tipo] = { estado: "GUARDADO", filas };
   }
   const listos = Object.values(out).every((x) => (x as { estado: string }).estado === "GUARDADO");
-  if (listos) await rest("amz_ingestas", { method: "POST", body: JSON.stringify([{ id_hub: "ads:sp", estado: "ok", mercados: [pais], clave: `ads/sp/*/${pais}/${est.fin}`, registro: out }]) });
+  if (listos) await rest("amz_ingestas", { method: "POST", body: JSON.stringify([{ id_hub: "ads:sp", estado: "ok", mercados: [pais], clave: `ads/sp/spTargeting/${pais}/${est.fin}`, registro: out }]) });
   return { listos, inicio: est.inicio, fin: est.fin, informes: out };
 }
 
@@ -148,6 +148,18 @@ async function campanasActivas(tk: string, pais: string) {
     next = j.nextToken;
   } while (next);
   return ids;
+}
+
+async function exactasCuenta(tk: string, pais: string) {
+  const out: string[] = [];
+  let next: string | undefined;
+  do {
+    const { j } = await ads(tk, PERFILES[pais], "/sp/keywords/list", { method: "POST", tipo: "application/vnd.spKeyword.v3+json",
+      body: JSON.stringify({ matchTypeFilter: ["EXACT"], stateFilter: { include: ["ENABLED", "PAUSED"] }, maxResults: 1000, ...(next ? { nextToken: next } : {}) }) });
+    for (const k of j.keywords ?? []) if (k.keywordText) out.push(String(k.keywordText));
+    next = j.nextToken;
+  } while (next);
+  return out;
 }
 
 async function decidirPais(tk: string, pais: string) {
@@ -182,7 +194,15 @@ async function decidirPais(tk: string, pais: string) {
   const ultimos: Record<string, string> = {};
   for (const c of cambios) { const k = c.datos?.keywordId; if (k && (!ultimos[k] || c.decidido_en > ultimos[k])) ultimos[k] = c.decidido_en; }
 
-  const r = decidir(filas, terminos, anuncios, cfg, new Date().toISOString(), ultimos, 30);
+  // Cambios hechos a mano en la consola: amz_config.ppc_cambios_manuales,
+  // {"campana:<parte del nombre>": "AAAA-MM-DD"}. Quien cambie algo en la
+  // consola apunta aquí la fecha; si no, el agente juzgaría la configuración
+  // nueva con datos de la anterior.
+  const manuales = JSON.parse((await config("ppc_cambios_manuales")) ?? "{}") as Record<string, string>;
+  for (const [k, d] of Object.entries(manuales)) ultimos[k] = d.length === 10 ? d + "T12:00:00Z" : d;
+  const exactas = await exactasCuenta(tk, pais);
+
+  const r = decidir(filas, terminos, anuncios, cfg, new Date().toISOString(), ultimos, 30, est.fin, exactas);
 
   await rest("amz_recomendaciones?modulo=eq.ppc_agente&estado=eq.propuesta", { method: "PATCH",
     body: JSON.stringify({ estado: "caducada", decidido_en: new Date().toISOString(), nota_decision: `sustituida por la pasada de ${est.fin}` }) });
@@ -197,6 +217,7 @@ async function decidirPais(tk: string, pais: string) {
   const cuenta: Record<string, number> = {};
   for (const p of r.propuestas) cuenta[p.tipo] = (cuenta[p.tipo] ?? 0) + 1;
   return { ventana: [est.inicio, est.fin], campanas_activas: activas.size, filas: filas.length, terminos: terminos.length,
+    exactas_cuenta: exactas.length, cambios_manuales: Object.keys(manuales).length,
     propuestas: cuenta, sin_juicio: r.sinJuicio, en_espera: r.enEspera, excluidas: r.excluidas, sin_producto: r.sinProducto, gasto: r.gasto };
 }
 

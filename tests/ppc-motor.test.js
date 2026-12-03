@@ -31,13 +31,25 @@
    P10 · I (grupo solo de FBA0111, liquidación, conv 0,02 < 5 %) se pausa.
    P11 · J (SKU sin configurar) no recibe propuesta: sinProducto = 1.
    P12 · G (PAUSED) se ignora.
-   P13 · g3 mezcla FBA0500 y FBA0111: manda FBA0500. «perlas» (19 clics, 1,50 €)
-         sale con sku FBA0500; con FBA0111 mandando saldría con FBA0111.
+   P13 · g3 mezcla FBA0500 (0 € de gasto) y FBA0111 (3 €): manda el de más
+         gasto, FBA0111, pero como el grupo es MEZCLADO no se pausa por
+         liquidación (caso real: «España Todas AUTO», 3-dic). M (10 clics,
+         1,00 €): conv FBA0111 = 0,02 (I 10 + M 10 = 20 clics < 30) → mínimo
+         100 clics y 1,00 € no pasa de 1,00 € → sin juicio. Sin la regla del
+         grupo mezclado, M se pausaría.
+         «perlas» (19 clics, 1,50 € > 1,00 €) → negativa con sku FBA0111.
+   P14 · Cambio manual en la consola («campana:Vehilex AUTO» el 28-nov) con la
+         ventana terminando el 25-nov: las 8 filas activas de g1 (A B C D E F K L)
+         esperan (la ventana mide la
+         configuración anterior). Con la ventana hasta el 10-dic (límite
+         3-dic) ya no espera.
+   T8 · «gamuza secado coche» existe como exacta en otra campaña sin datos en
+        la ventana (caso real: la de reposicionamiento): no se cosecha.
    Términos (FBA0500, mínimo 19 clics, contribución 4,45):
    T1 · «bayeta coche», 19 clics sin venta en automática → negativa exacta.
    T2 · «b07x22phwj», 5,00 € > 4,45 € sin venta → negativa de ASIN.
    T3 · «gamuza secado coche», 3 pedidos, no existe como exacta → cosechar,
-        una sola vez aunque salga en dos grupos.
+        una sola vez aunque salga con dos palabras del mismo producto.
    T4 · «toalla secado coche» ya es exacta → no se cosecha.
    T5 · término de una exacta sin venta → no se negativiza (es la propia
         palabra).
@@ -89,6 +101,7 @@ const filas = [
   F('J', 'g4', 'otro', 'EXACT', 0.30, 'ENABLED', 40, 2.00, 0, 0, 0),
   F('K', 'g1', 'gamuza secado', 'EXACT', 0.45, 'ENABLED', 100, 50.00, 15, 278.10, 15),
   F('L', 'g1', 'paño secado', 'EXACT', 0.40, 'ENABLED', 20, 3.00, 3, 55.62, 3),
+  F('M', 'g3', 'close-match', 'TARGETING_EXPRESSION_PREDEFINED', 0.10, 'ENABLED', 10, 1.00, 0, 0, 0, 'Todas AUTO'),
 ];
 const T = (term, g, kw, mt, clics, coste, pedidos, ventas, camp = 'Vehilex AUTO') =>
   ({ campaignId: 'c-' + camp, campaignName: camp, adGroupId: g, keywordId: kw, matchType: mt, termino: term, clics, coste, pedidos, ventas });
@@ -96,7 +109,7 @@ const terminos = [
   T('bayeta coche', 'g1', 'I1', 'TARGETING_EXPRESSION_PREDEFINED', 19, 2.00, 0, 0),
   T('B07X22PHWJ', 'g1', 'I1', 'TARGETING_EXPRESSION_PREDEFINED', 5, 5.00, 0, 0),
   T('Gamuza secado coche', 'g1', 'D', 'BROAD', 15, 3.00, 3, 55.62),
-  T('gamuza secado coche', 'g3', 'X', 'PHRASE', 10, 2.00, 2, 37.08),
+  T('gamuza secado coche', 'g1', 'B', 'PHRASE', 10, 2.00, 2, 37.08),
   T('toalla secado coche', 'g1', 'D', 'BROAD', 12, 2.00, 2, 37.08),
   T('microfibra coche', 'g1', 'C', 'EXACT', 30, 3.00, 0, 0),
   T('trapo', 'g1', 'D', 'BROAD', 5, 1.00, 0, 0),
@@ -115,14 +128,15 @@ p = una('L'); check('P2 · L sube 0,40 → 0,43 (manda el techo 0,4367 sobre el 
 p = una('B'); check('P3 · B baja 0,60 → 0,48 (N9: no más de −20 % aunque el techo sea 0,30)', p && p.tipo === 'bajar' && p.despues === 0.48, p && p.tipo + ' ' + p.despues);
 p = una('C'); check('P4 · C baja 0,30 → 0,24 (20 clics sin venta, 4,18 € ≤ contribución)', p && p.tipo === 'bajar' && p.despues === 0.24, p && p.tipo + ' ' + p.despues);
 p = una('D'); check('P5 · D se pausa (10,00 € sin venta > 8,90 €)', p && p.tipo === 'pausar', p && p.tipo);
-check('P6 · E sin juicio (3 clics, 0,90 €)', de('E').length === 0 && r.sinJuicio === 1, 'sinJuicio ' + r.sinJuicio);
+check('P6 · E y M sin juicio', de('E').length === 0 && r.sinJuicio === 2, 'sinJuicio ' + r.sinJuicio);
 check('P7 · F en espera (cambio hace 24 h)', de('F').length === 0 && r.enEspera === 1, 'enEspera ' + r.enEspera);
 check('P8 · K se mantiene (ACOS bajo pero puja ya en el techo)', de('K').length === 0);
 check('P9 · H excluida por reposicionamiento', de('H').length === 0 && r.excluidas === 1, 'excluidas ' + r.excluidas);
 p = una('I'); check('P10 · I (liquidación, conv 2 %) se pausa', p && p.tipo === 'pausar' && p.sku === 'FBA0111', p && p.tipo + ' ' + p.sku);
 check('P11 · J sin producto configurado', de('J').length === 0 && r.sinProducto === 1, 'sinProducto ' + r.sinProducto);
 check('P12 · G (PAUSED) ignorada', de('G').length === 0);
-{ const q = r.propuestas.filter((x) => x.texto === 'perlas'); check('P13 · grupo mezclado g3: manda FBA0500, no el SKU de liquidación', q.length === 1 && q[0].sku === 'FBA0500', q.map((x) => x.sku).join(',')); }
+{ const q = r.propuestas.filter((x) => x.texto === 'perlas'); check('P13a · grupo mezclado g3: manda el SKU de más gasto (FBA0111)', q.length === 1 && q[0].sku === 'FBA0111', q.map((x) => x.sku).join(',')); }
+check('P13b · grupo mezclado: M no se pausa por liquidación', de('M').length === 0, de('M').map((x) => x.tipo).join(','));
 check('Total de propuestas de palabra: 6', r.propuestas.filter((x) => ['subir', 'bajar', 'pausar'].includes(x.tipo)).length === 6, r.propuestas.filter((x) => ['subir', 'bajar', 'pausar'].includes(x.tipo)).map((x) => x.keywordId).join(','));
 
 const neg = r.propuestas.filter((x) => x.tipo === 'negativa_exacta');
@@ -136,11 +150,17 @@ check('T5 · término de una exacta sin venta: sin negativa', !neg.some((x) => x
 check('T6 · términos de la campaña de reposicionamiento: ignorados', !r.propuestas.some((x) => x.texto === 'pulsera barata'));
 check('T7 · «trapo» (5 clics, 1 €) no se juzga', !r.propuestas.some((x) => x.texto === 'trapo'));
 
-check('Gasto de la ventana 91,08 €', r.gasto === 91.08, r.gasto);
+check('Gasto de la ventana 92,08 €', r.gasto === 92.08, r.gasto);
 check('Tope 250 €: sin aviso', !r.propuestas.some((x) => x.tipo === 'tope'));
 const r2 = decidir(filas, terminos, anuncios, { ...cfg, topeMensual: 80 }, HOY, {}, 30);
 check('Tope 80 €: aviso', r2.propuestas.some((x) => x.tipo === 'tope'));
 check('Sin el cambio reciente, F se juzga y baja (20 clics, 4,00 € sin venta)', r2.propuestas.some((x) => x.keywordId === 'F' && x.tipo === 'bajar' && x.despues === 0.24));
+const r4 = decidir(filas, terminos, anuncios, cfg, HOY, { 'campana:Vehilex AUTO': '2026-11-28T10:00:00Z' }, 30, '2026-11-25');
+check('P14a · cambio manual tras el fin de la ventana: g1 espera entero', !r4.propuestas.some((x) => x.adGroupId === 'g1') && r4.enEspera === 8, 'enEspera ' + r4.enEspera);
+const r5 = decidir(filas, terminos, anuncios, cfg, '2026-12-18T08:00:00Z', { 'campana:Vehilex AUTO': '2026-11-28T10:00:00Z' }, 30, '2026-12-10');
+check('P14b · con 7 días de datos tras el cambio, ya no espera', r5.enEspera === 0 && r5.propuestas.some((x) => x.keywordId === 'A'), 'enEspera ' + r5.enEspera);
+const r6 = decidir(filas, terminos, anuncios, cfg, HOY, {}, 30, undefined, ['Gamuza secado coche']);
+check('T8 · exacta existente en otra campaña: no se cosecha', !r6.propuestas.some((x) => x.tipo === 'cosechar'));
 const r3 = decidir(filas, terminos, anuncios, cfg, '2027-01-12T08:00:00Z', {}, 30);
 check('La exclusión caduca el 11-ene-2027', r3.excluidas === 0);
 

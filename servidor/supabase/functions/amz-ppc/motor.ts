@@ -71,19 +71,30 @@ const esASIN = (t: string) => /^b0[a-z0-9]{8}$/i.test(t.trim());
 const pct = (x: number) => (x * 100).toFixed(1) + " %";
 
 /** Producto que manda en un grupo de anuncios: el SKU configurado con más
- *  gasto. Si en el grupo hay SKU de liquidación y SKU que no lo son, manda el
- *  que no lo es (no se pausa por error un grupo mezclado). */
+ *  gasto en la ventana. Devuelve también si el grupo mezcla SKU de
+ *  liquidación con SKU que no lo son: en ese caso el grupo NO se pausa por
+ *  liquidación (pasó con «España Todas AUTO», que vende cuero en liquidación
+ *  y además FBA0103 y FBA0500 con ACOS del 9 %). */
 function productoDelGrupo(adGroupId: string, anuncios: Anuncio[], cfg: Config) {
   const delGrupo = anuncios.filter((a) => a.adGroupId === adGroupId && cfg.productos[a.sku]);
   if (!delGrupo.length) return null;
-  const vivos = delGrupo.filter((a) => !cfg.productos[a.sku].liquidacion);
-  const lista = (vivos.length ? vivos : delGrupo).slice().sort((a, b) => b.coste - a.coste || b.clics - a.clics);
-  return lista[0].sku;
+  const lista = delGrupo.slice().sort((a, b) => b.coste - a.coste || b.clics - a.clics);
+  const mezclado = delGrupo.some((a) => cfg.productos[a.sku].liquidacion) && delGrupo.some((a) => !cfg.productos[a.sku].liquidacion);
+  return { sku: lista[0].sku, mezclado };
 }
 
+/** ultimosCambios: fecha del último cambio por keywordId, o por campaña con
+ *  la clave "campana:<texto que contiene el nombre>" (cambios hechos a mano en
+ *  la consola). finVentana: último día de los informes (AAAA-MM-DD).
+ *  Una fila espera si su cambio es de hace menos de 72 h o si la ventana no
+ *  tiene al menos 7 días de datos posteriores al cambio: con menos, el
+ *  informe mide la configuración anterior, no la actual.
+ *  exactasExistentes: palabras exactas de toda la cuenta (API de gestión),
+ *  incluidas las de campañas sin datos en la ventana. */
 export function decidir(
   filas: Fila[], terminos: Termino[], anuncios: Anuncio[], cfg: Config,
   hoy: string, ultimosCambios: Record<string, string> = {}, dias = 30,
+  finVentana?: string, exactasExistentes: string[] = [],
 ): Resultado {
   const out: Propuesta[] = [];
   let sinJuicio = 0, enEspera = 0, excluidas = 0, sinProducto = 0;
@@ -91,9 +102,17 @@ export function decidir(
     cfg.excluidas.some((e) => nombre.toUpperCase().includes(e.contiene.toUpperCase()) && hoy <= e.hasta);
 
   // Conversión por producto: pedidos ÷ clics de todos sus grupos.
+  const grupo: Record<string, { sku: string; mezclado: boolean } | null> = {};
+  for (const f of filas) if (!(f.adGroupId in grupo)) grupo[f.adGroupId] = productoDelGrupo(f.adGroupId, anuncios, cfg);
+  for (const t of terminos) if (!(t.adGroupId in grupo)) grupo[t.adGroupId] = productoDelGrupo(t.adGroupId, anuncios, cfg);
   const skuGrupo: Record<string, string | null> = {};
-  for (const f of filas) if (!(f.adGroupId in skuGrupo)) skuGrupo[f.adGroupId] = productoDelGrupo(f.adGroupId, anuncios, cfg);
-  for (const t of terminos) if (!(t.adGroupId in skuGrupo)) skuGrupo[t.adGroupId] = productoDelGrupo(t.adGroupId, anuncios, cfg);
+  for (const k in grupo) skuGrupo[k] = grupo[k]?.sku ?? null;
+  const limiteCambio = finVentana ? Date.parse(finVentana + "T23:59:59Z") - 7 * 864e5 : Infinity;
+  const enEsperaFila = (keywordId: string, campana: string) => {
+    const fechas = [ultimosCambios[keywordId]];
+    for (const k in ultimosCambios) if (k.startsWith("campana:") && campana.toUpperCase().includes(k.slice(8).toUpperCase())) fechas.push(ultimosCambios[k]);
+    return fechas.some((d) => d && ((Date.parse(hoy) - Date.parse(d)) < 72 * 3600e3 || Date.parse(d) > limiteCambio));
+  };
   const acum: Record<string, { clics: number; pedidos: number }> = {};
   for (const f of filas) {
     const s = skuGrupo[f.adGroupId];
@@ -121,12 +140,11 @@ export function decidir(
     const base = { campaignId: f.campaignId, campaignName: f.campaignName, adGroupId: f.adGroupId, keywordId: f.keywordId, texto: f.texto, matchType: f.matchType, sku };
     const datos = { clics: f.clics, coste: f.coste, pedidos: f.pedidos, ventas: f.ventas, conv_producto: c2(conv * 100) / 100, dias };
 
-    if (p.liquidacion && conv < 0.05) {
+    if (p.liquidacion && conv < 0.05 && !grupo[f.adGroupId]!.mezclado) {
       out.push({ ...base, tipo: "pausar", antes: f.puja, despues: null, motivo: `${sku} está en liquidación y convierte ${pct(conv)} (< 5 %): la publicidad no liquida`, datos });
       continue;
     }
-    const ult = ultimosCambios[f.keywordId];
-    if (ult && (Date.parse(hoy) - Date.parse(ult)) < 72 * 3600e3) { enEspera++; continue; }
+    if (enEsperaFila(f.keywordId, f.campaignName)) { enEspera++; continue; }
 
     const minClics = Math.ceil(2 / conv);
     const juzgable = f.clics >= minClics || (f.pedidos === 0 && f.coste > p.contribucion);
@@ -160,10 +178,11 @@ export function decidir(
   }
 
   // Términos de búsqueda.
-  const exactas = new Set(filas.filter((f) => f.matchType.toUpperCase() === "EXACT").map((f) => f.texto.trim().toLowerCase()));
+  const exactas = new Set([...filas.filter((f) => f.matchType.toUpperCase() === "EXACT").map((f) => f.texto), ...exactasExistentes].map((x) => x.trim().toLowerCase()));
   const cosechados = new Set<string>();
   for (const t of terminos) {
     if (excluida(t.campaignName)) continue;
+    if (enEsperaFila(t.keywordId, t.campaignName)) continue;
     const sku = skuGrupo[t.adGroupId];
     if (!sku) continue;
     const p = cfg.productos[sku];

@@ -148,6 +148,8 @@ function vivoNegocio(D){
           pctNeto: ing ? neto/ing : null, tacos: ing ? -publicidad/ing : null};
 }
 
+function vivoComa(n){ return n===null||n===undefined ? '—' : String(n).replace('.', ','); }
+function vivoPct(x){ return x===null ? '—' : vivoComa(Math.round(x*1000)/10)+' %'; }
 function vivoTramo(x, cero, diez){ /* lineal: en `cero` vale 0, en `diez` vale 10 */
   if(x===null || !isFinite(x)) return null;
   const n = (x - cero) / (diez - cero) * 10;
@@ -157,9 +159,9 @@ function vivoNotaCobertura(b){ return b==='ok'?10 : b==='> 120 días'?5 : b==='<
 
 function vivoNotas(neg, cobertura, frescura){
   const out = [];
-  out.push({indicador:'Margen neto', valor: neg.pctNeto===null?'—':(Math.round(neg.pctNeto*1000)/10)+' %',
+  out.push({indicador:'Margen neto', valor: vivoPct(neg.pctNeto),
     nota: vivoTramo(neg.pctNeto, -0.15, 0.15), regla:'−15 % = 0 · 0 % = 5 · +15 % (objetivo de las normas) = 10'});
-  out.push({indicador:'Publicidad (TACOS)', valor: neg.tacos===null?'—':(Math.round(neg.tacos*1000)/10)+' %',
+  out.push({indicador:'Publicidad (TACOS)', valor: vivoPct(neg.tacos),
     nota: vivoTramo(neg.tacos, 0.30, 0.09), regla:'≥ 30 % = 0 · ≤ 9 % (tope de los paños) = 10'});
   const clave = (cobertura||[]).filter(c=>VIVO.SKUS_CLAVE.indexOf(c.sku)>=0);
   out.push({indicador:'Cobertura FBA0500 y FBA0103',
@@ -199,14 +201,14 @@ function vivoLiquidacion(recom, pedidos, inventario){
 
 function vivoHtmlPortada(D, hoy){
   const neg = vivoNegocio(D), fr = vivoFrescura(D.ingestas, hoy), notas = vivoNotas(neg, D.cobertura, fr);
-  const pill = n => n===null?'<span class="pill">—</span>':'<span class="pill '+(n>=7?'go':n>=4?'warn':'stop')+'">'+n+'</span>';
-  let h = '<div class="panel"><h2>El negocio en números · nota '+(notas.global===null?'—':notas.global)+' / 10</h2>'+
+  const pill = n => n===null?'<span class="pill">—</span>':'<span class="pill '+(n>=7?'go':n>=4?'warn':'stop')+'">'+vivoComa(n)+'</span>';
+  let h = '<div class="panel"><h2>El negocio en números · nota '+vivoComa(notas.global)+' / 10</h2>'+
     '<p class="desc">Medido, 30 días del <strong>'+esc(neg.desde||'—')+'</strong> al <strong>'+esc(neg.hasta||'—')+'</strong> (último día con transacciones de Seller Central). '+
     'Margen solo de los SKU con coste de producto: '+(neg.sinCoste.length? esc(neg.sinCoste.length+' SKU sin coste ('+vivoEur(neg.ingresosSinCoste)+' de ingresos) no suman margen, así que el neto es conservador.') : 'todos tienen coste.')+'</p>'+
     '<div class="kpis">'+
       kpi('Ingresos sin IVA', vivoEur(neg.ingresos), 'medido · ventas menos reembolsos')+
       kpi('Margen de producto', vivoEur(neg.margenCC), 'medido · tras comisión, logística y coste')+
-      kpi('Publicidad', vivoEur(neg.publicidad), 'medido · facturas de anuncios · TACOS '+(neg.tacos===null?'—':(Math.round(neg.tacos*1000)/10)+' %'))+
+      kpi('Publicidad', vivoEur(neg.publicidad), 'medido · facturas de anuncios · TACOS '+vivoPct(neg.tacos))+
       kpi('Neto tras fijos', vivoEur(neg.neto), 'tarifas de cuenta '+vivoEur(neg.cuenta)+' · fijos '+vivoEur(-neg.fijos), neg.neto<0?'neg':'pos')+
     '</div>'+
     '<div class="tbl-wrap"><table class="grid"><thead><tr><th>Indicador</th><th>Valor</th><th class="r">Nota</th><th>Cómo se calcula</th></tr></thead><tbody>'+
@@ -220,7 +222,7 @@ function vivoHtmlPortada(D, hoy){
       const am = vivoNum(m.comision)+vivoNum(m.logistica)+vivoNum(m.otros);
       return '<tr><td>'+esc(m.sku)+'</td><td>'+esc(m.pais)+'</td><td class="r">'+num(vivoNum(m.unidades))+'</td><td class="r">'+vivoEur(vivoNum(m.ingreso))+
         '</td><td class="r">'+vivoEur(am)+'</td><td class="r">'+(m.sin_coste?'<span class="pill warn">sin coste</span>':vivoEur(-vivoNum(m.coste_producto)))+
-        '</td><td class="r"><strong>'+(m.sin_coste?'—':vivoEur(vivoNum(m.margen)))+'</strong></td><td class="r">'+(m.sin_coste||!vivoNum(m.unidades)?'—':vivoEur(vivoNum(m.margen)/vivoNum(m.unidades)))+'</td></tr>';
+        '</td><td class="r"><strong>'+(m.sin_coste?'—':vivoEur(vivoNum(m.margen)))+'</strong></td><td class="r">'+(m.sin_coste||vivoNum(m.unidades)<=0?'—':vivoEur(vivoNum(m.margen)/vivoNum(m.unidades)))+'</td></tr>';
     }).join('')+'</tbody></table></div></div>';
 
   h += '<div class="panel"><h2>Stock y cobertura (N10)</h2>'+

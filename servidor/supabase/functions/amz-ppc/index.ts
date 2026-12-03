@@ -57,6 +57,10 @@ async function rest(path: string, init: RequestInit & { prefer?: string } = {}) 
   if (!r.ok) throw new Error(`supabase ${path.split("?")[0]} ${r.status}: ${t.slice(0, 200)}`);
   return t ? JSON.parse(t) : null;
 }
+async function huella(t: string) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
+  return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 async function config(clave: string) {
   const r = await rest(`amz_config?clave=eq.${clave}&select=valor`);
   return r?.[0]?.valor ?? null;
@@ -126,7 +130,7 @@ async function leer(tk: string, pais: string) {
     const texto = new TextDecoder().decode(bytes);
     const filas = (JSON.parse(texto) as unknown[]).length;
     await rest("amz_documentos?on_conflict=clave", { method: "POST", prefer: "resolution=merge-duplicates",
-      body: JSON.stringify([{ clave, texto, bytes: texto.length, meta: { tipo, pais, reportId: id, filas, inicio: est.inicio, fin: est.fin, fuente: "Amazon Ads Reporting v3" } }]) });
+      body: JSON.stringify([{ clave, texto, huella: await huella(texto), bytes: texto.length, meta: { tipo, pais, reportId: id, filas, inicio: est.inicio, fin: est.fin, fuente: "Amazon Ads Reporting v3" } }]) });
     out[tipo] = { estado: "GUARDADO", filas };
   }
   const listos = Object.values(out).every((x) => (x as { estado: string }).estado === "GUARDADO");

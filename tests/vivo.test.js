@@ -55,7 +55,7 @@
    LIQUIDACIÓN (vivoLiquidacion):
      FBA0111: acción 30 «8,99 → 7,99 € (−20 % sobre 9,99)» y acción 78
        «Precio 7,99 → 5,99 €», las dos ejecutadas → precio actual 5,99 (la más reciente)
-       stock 50 + 10 = 60; pedidos 27-nov 2 uds 11,98 € (cuentan) y 26-nov 1 ud
+       stock 50 (las 10 reservadas no cuentan: ya están vendidas); pedidos 27-nov 2 uds 11,98 € (cuentan) y 26-nov 1 ud
        (antes del inicio, no cuenta) → 2 vendidas, 11,98 €
      FBANS0105: acción 91 «aprobada», no ejecutada → precio «—» (null)
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -203,7 +203,7 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   check('precio leído de la acción: 7,99', near(q.px,7.99), q.px);
   const l111 = q.liq.filter(l=>l.sku==='FBA0111')[0], lns = q.liq.filter(l=>l.sku==='FBANS0105')[0];
   check('FBA0111 precio actual 5,99 (la acción más reciente)', l111 && near(l111.precio,5.99), l111&&l111.precio);
-  check('FBA0111 stock 60, 2 vendidas, 11,98 € (el 26-nov no cuenta)', l111 && l111.stock===60 && l111.vendidas===2 && near(l111.importe,11.98));
+  check('FBA0111 stock 50 sin reservadas, 2 vendidas, 11,98 € (el 26-nov no cuenta)', l111 && l111.stock===50 && l111.vendidas===2 && near(l111.importe,11.98));
   check('FBANS0105 sin precio: la acción solo está aprobada', lns && lns.precio===null);
   check('los 9 SKU declarados salen', q.liq.length===9, q.liq.length);
 

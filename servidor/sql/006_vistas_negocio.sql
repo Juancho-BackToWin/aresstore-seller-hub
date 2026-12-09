@@ -84,7 +84,10 @@ begin
              where x.documento like 'spapi/inventario/ES/%');
   return query
     with st as (
-      select i.sku, i.edad->>'asin' as asin, (coalesce(i.disponibles,0) + coalesce(i.reservadas,0)) as stock
+      -- Solo disponibles (8-dic): las reservadas son sobre todo pedidos de
+      -- cliente ya vendidos y aún sin salir; sumarlas inflaba la cobertura
+      -- (FBA0500 el 28-nov: 144 en vez de 116 uds, 160 días en vez de ~128).
+      select i.sku, i.edad->>'asin' as asin, coalesce(i.disponibles,0) as stock
       from public.amz_inventario_foto i
       where i.documento like 'spapi/inventario/ES/%' and i.fecha_foto = v_foto
     ), ve as (

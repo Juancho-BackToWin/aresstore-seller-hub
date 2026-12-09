@@ -194,7 +194,7 @@ function vivoLiquidacion(recom, pedidos, inventario){
     let u=0, importe=0;
     (pedidos||[]).forEach(p=>{ if(p.sku===sku && p.estado!=='Canceled' && p.dia>=VIVO_LIQ_INICIO){ u+=vivoNum(p.unidades); importe+=vivoNum(p.importe); } });
     return {sku, precio, desde: filas.length ? filas[0].creada : null,
-            stock: inv ? vivoNum(inv.disponibles)+vivoNum(inv.reservadas) : null,
+            stock: inv ? vivoNum(inv.disponibles) : null,  // sin reservadas (8-dic): ya están vendidas
             vendidas:u, importe:vivoR2(importe)};
   });
 }
@@ -226,7 +226,7 @@ function vivoHtmlPortada(D, hoy){
     }).join('')+'</tbody></table></div></div>';
 
   h += '<div class="panel"><h2>Stock y cobertura (N10)</h2>'+
-    '<p class="desc">Stock de la última foto (pool europeo, disponibles + reservadas). Ritmo: ventas netas de <strong>todos los países</strong> en los 30 días hasta el '+esc(((D.cobertura||[])[0]||{}).ritmo_hasta||'—')+'. Fuera de 28-120 días, la norma N10 pide actuar.</p>'+
+    '<p class="desc">Stock de la última foto (pool europeo, solo disponibles: las reservadas ya están vendidas). Ritmo: ventas netas de <strong>todos los países</strong> en los 30 días hasta el '+esc(((D.cobertura||[])[0]||{}).ritmo_hasta||'—')+'. Fuera de 28-120 días, la norma N10 pide actuar.</p>'+
     '<div class="tbl-wrap"><table class="grid"><thead><tr><th>SKU</th><th class="r">Stock</th><th class="r">Ventas 30 d</th><th class="r">Días</th><th>Estado</th></tr></thead><tbody>'+
     (D.cobertura||[]).filter(c=>vivoNum(c.stock)>0).slice(0,40).map(c=>'<tr><td>'+esc(c.sku)+'</td><td class="r">'+num(vivoNum(c.stock))+'</td><td class="r">'+num(vivoNum(c.ventas_30))+'</td><td class="r">'+(c.dias===null?'—':num(vivoNum(c.dias)))+
       '</td><td><span class="pill '+(c.bandera==='ok'?'go':c.bandera==='< 28 días'?'stop':'warn')+'">'+esc(c.bandera)+'</span></td></tr>').join('')+

@@ -43,6 +43,13 @@
         «desconocidos»).
    F14 · Publicidad con IVA desglosado: base −89,58 + IVA −18,81 → otros
         −108,39, iva 0 (igual que el informe).
+   F15 · Apunte en amz_ingestas (8-dic): la clave es el último día ESCRITO,
+        no el último del rango. Escritos 2026-12-05 y 2026-12-07, rango hasta
+        el 2026-12-08 (sin documento) → «spapi/finanzas/2026-12-07». Ningún
+        día escrito → null (la clave foránea admite null; un día sin
+        documento no).
+   F16 · El error del insert se comprueba: una base que devuelve error hace
+        que apuntar() lance, con el mensaje de la base dentro.
    ========================================================================= */
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -157,6 +164,17 @@ const ids = (extra = []) => [{ relatedIdentifierName: 'ORDER_ID', relatedIdentif
   check('Reversal entra como tarifa de logística +2,74', rev && rev.logistica === 2.74 && !r12.cuenta.desconocidos['ServiceFee - Reversal'], rev && rev.logistica);
   const ads = r12.filas.find((f) => f.tipo === 'publicidad');
   check('publicidad entera en otros: −108,39, iva 0', ads.otros === -108.39 && ads.iva === 0, ads.otros + ' · ' + ads.iva);
+
+  console.log('F15/F16 · apunte en amz_ingestas');
+  check('clave = último día escrito (7-dic), no el «hasta» (8-dic)', M.claveApunte(['2026-12-07', '2026-12-05']) === 'spapi/finanzas/2026-12-07', M.claveApunte(['2026-12-07', '2026-12-05']));
+  check('sin días escritos → clave null', M.claveApunte([]) === null, M.claveApunte([]));
+  const dbMala = { from: () => ({ insert: async () => ({ error: { message: 'violates foreign key constraint "amz_ingestas_clave_fkey"' } }) }) };
+  let lanzo = '';
+  try { await M.apuntar(dbMala, { clave: 'x' }); } catch (e) { lanzo = e.message; }
+  check('un insert que falla no se calla', lanzo.includes('amz_ingestas_clave_fkey'), lanzo || 'no lanzó');
+  const dbBuena = { from: () => ({ insert: async () => ({ error: null }) }) };
+  let ok = true; try { await M.apuntar(dbBuena, { clave: null }); } catch { ok = false; }
+  check('un insert correcto no lanza', ok, '');
 
   console.log(fails ? `\n${fails} FALLOS` : '\nfinanzas: todo en verde');
   process.exit(fails ? 1 : 0);

@@ -199,6 +199,23 @@ async function transacciones(tk: string, desde: string, hasta: string) {
   return out;
 }
 
+// --- apunte en amz_ingestas -------------------------------------------------
+// amz_ingestas.clave tiene clave foránea a amz_documentos. Hasta el 8-dic se
+// apuntaba con el último día del RANGO (`hasta`), que muchas mañanas aún no
+// tiene documento (no hay transacciones de hoy): el insert fallaba, nadie
+// miraba el error y el día quedaba sin apunte aunque los datos sí se habían
+// guardado (6 y 8-dic). Ahora: clave = último día ESCRITO, o null si no se
+// escribió ninguno; y el error del insert se comprueba.
+export function claveApunte(escritos: string[]): string | null {
+  const d = [...escritos].sort().pop();
+  return d ? `spapi/finanzas/${d}` : null;
+}
+
+export async function apuntar(db: any, fila: Record<string, unknown>) {
+  const { error } = await db.from("amz_ingestas").insert(fila);
+  if (error) throw new Error("apunte en amz_ingestas: " + error.message);
+}
+
 // --- servidor ---------------------------------------------------------------
 const agregar = (filas: any[]) => {
   const a: Record<string, any> = {};
@@ -254,11 +271,22 @@ if (typeof Deno !== "undefined" && Deno.serve) Deno.serve(async (req) => {
       if (e2) throw new Error("guardar: " + e2.message);
       res.dias[dia] = fs.length;
     }
-    await db.from("amz_ingestas").insert({ id_hub: "finanzas", estado: "ok", cuando: new Date().toISOString(), mercados: ["EU"], clave: `spapi/finanzas/${hasta}`, registro: { desde, hasta, transacciones: txs.length, copias: cuenta.copias, caja: cuenta.caja, desconocidos: cuenta.desconocidos, descuadres: cuenta.descuadres } });
+    const escritos = Object.entries(res.dias).filter(([, v]) => typeof v === "number").map(([d]) => d);
+    try {
+      await apuntar(db, { id_hub: "finanzas", estado: "ok", cuando: new Date().toISOString(), mercados: ["EU"], clave: claveApunte(escritos), registro: { desde, hasta, escritos: escritos.length, transacciones: txs.length, copias: cuenta.copias, caja: cuenta.caja, desconocidos: cuenta.desconocidos, descuadres: cuenta.descuadres } });
+    } catch (e) {
+      // Los datos ya están guardados: no se dice «error de carga», se dice
+      // que falta el apunte, en voz alta y con código de error.
+      return json({ ok: false, datos_guardados: true, error: String((e as Error).message ?? e).slice(0, 300), ...res }, 500);
+    }
     return json({ ok: true, ...res });
   } catch (e) {
     const msg = String((e as Error).message ?? e).slice(0, 300);
-    if (accion === "cargar") await db.from("amz_ingestas").insert({ id_hub: "finanzas", estado: "error", cuando: new Date().toISOString(), mercados: ["EU"], clave: `spapi/finanzas/${hasta}`, registro: { error: msg } });
-    return json({ ok: false, error: msg }, 502);
+    let apunte = "ok";
+    if (accion === "cargar") {
+      try { await apuntar(db, { id_hub: "finanzas", estado: "error", cuando: new Date().toISOString(), mercados: ["EU"], clave: null, registro: { desde, hasta, error: msg } }); }
+      catch (e2) { apunte = String((e2 as Error).message ?? e2).slice(0, 200); }
+    }
+    return json({ ok: false, error: msg, apunte }, 502);
   }
 });

@@ -53,6 +53,15 @@
    T4 · «toalla secado coche» ya es exacta → no se cosecha.
    T5 · término de una exacta sin venta → no se negativiza (es la propia
         palabra).
+   C1 · Campaña por encima del equilibrio (13-dic). FBA0500, equilibrio
+        4,45 / 18,54 = 24,0 %. Conversión del producto 4 / 64 = 0,0625 →
+        mínimo 32 clics. «Paños EXACTA» (X1 26 clics 7,55 € 1 pedido 17,99 €;
+        X2 7 clics 2,58 €; X3 6 clics 1,68 €) = 39 clics, 11,81 €, ACOS
+        65,6 %: ninguna palabra se juzga sola, pero la campaña sí (39 ≥ 32) →
+        −20 %: X1 0,18 → 0,15, X2 0,23 → 0,19, X3 0,18 → 0,15.
+        «Paños AUTO» (Y1 10 clics 2,11 € 2 pedidos 29,74 €; Y2 15 clics
+        3,93 € 1 pedido 14,87 €) = ACOS 13,5 %: no se toca.
+   C2 · Con la campaña cambiada hace 24 h, no se propone nada.
    Tope: gasto 91,08 € (4+12+4,18+10+0,9+4+1+2+50+3). Con tope 250 € no avisa;
         con tope 80 € avisa.
    ========================================================================= */
@@ -161,6 +170,24 @@ const r5 = decidir(filas, terminos, anuncios, cfg, '2026-12-18T08:00:00Z', { 'ca
 check('P14b · con 7 días de datos tras el cambio, ya no espera', r5.enEspera === 0 && r5.propuestas.some((x) => x.keywordId === 'A'), 'enEspera ' + r5.enEspera);
 const r6 = decidir(filas, terminos, anuncios, cfg, HOY, {}, 30, undefined, ['Gamuza secado coche']);
 check('T8 · exacta existente en otra campaña: no se cosecha', !r6.propuestas.some((x) => x.tipo === 'cosechar'));
+{
+  const cfgC = { ...cfg, productos: { FBA0500: { acos: 0.19, contribucion: 4.45, pvp: 18.54, conv: 0.15 } } };
+  const anC = [{ adGroupId: 'g5', sku: 'FBA0500', clics: 39, coste: 11.81 }, { adGroupId: 'g6', sku: 'FBA0500', clics: 25, coste: 6.04 }];
+  const fC = [
+    F('X1', 'g5', 'keyword-group', 'TARGETING_EXPRESSION', 0.18, 'ENABLED', 26, 7.55, 1, 17.99, 1, 'Paños EXACTA'),
+    F('X2', 'g5', 'bayetas microfibra', 'EXACT', 0.23, 'ENABLED', 7, 2.58, 0, 0, 0, 'Paños EXACTA'),
+    F('X3', 'g5', 'toalla secado', 'EXACT', 0.18, 'ENABLED', 6, 1.68, 0, 0, 0, 'Paños EXACTA'),
+    F('Y1', 'g6', 'close-match', 'TARGETING_EXPRESSION_PREDEFINED', 0.17, 'ENABLED', 10, 2.11, 2, 29.74, 2, 'Paños AUTO'),
+    F('Y2', 'g6', 'loose-match', 'TARGETING_EXPRESSION_PREDEFINED', 0.14, 'ENABLED', 15, 3.93, 1, 14.87, 1, 'Paños AUTO'),
+  ];
+  const rc = decidir(fC, [], anC, cfgC, HOY, {}, 30, '2026-12-05');
+  const b = (id) => rc.propuestas.find((x) => x.keywordId === id && x.tipo === 'bajar');
+  check('C1a · «Paños EXACTA» por encima del equilibrio: X1 0,18 → 0,15, X2 0,23 → 0,19, X3 0,18 → 0,15',
+    b('X1')?.despues === 0.15 && b('X2')?.despues === 0.19 && b('X3')?.despues === 0.15, rc.propuestas.map((x) => x.keywordId + ' ' + x.despues).join(', '));
+  check('C1b · «Paños AUTO» (ACOS 13,5 %) no se toca', !rc.propuestas.some((x) => x.campaignName === 'Paños AUTO'));
+  const rc2 = decidir(fC, [], anC, cfgC, HOY, { 'campana:Paños EXACTA': '2026-12-02T08:00:00Z' }, 30, '2026-12-05');
+  check('C2 · campaña cambiada hace 24 h: nada', rc2.propuestas.length === 0, rc2.propuestas.length);
+}
 const r3 = decidir(filas, terminos, anuncios, cfg, '2027-01-12T08:00:00Z', {}, 30);
 check('La exclusión caduca el 11-ene-2027', r3.excluidas === 0);
 

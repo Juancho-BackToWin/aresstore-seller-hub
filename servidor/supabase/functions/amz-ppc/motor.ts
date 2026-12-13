@@ -18,6 +18,10 @@
 //     negativa exacta (o negativa de ASIN si el término es un ASIN).
 //   · Términos con ≥ 2 pedidos que no existen como exacta: se proponen como
 //     exacta (cosecha); el agente no la crea solo.
+//   · Campaña por encima del ACOS de equilibrio (contribución ÷ PVP con IVA)
+//     con datos suficientes: −20 % en todas sus pujas activas, y ninguna subida
+//     dentro de ella (AGENTES §3). Añadido el 13-dic: los paños perdían dinero
+//     en dos campañas y ninguna palabra suelta tenía clics para juzgarse.
 //   · Gasto de la ventana por encima del tope mensual: aviso.
 
 export type Fila = {
@@ -174,6 +178,40 @@ export function decidir(
     } else if (acos < p.acos && convFila >= 0.10 && f.puja < maxPuja) {
       const nueva = Math.min(abajo(f.puja * 1.2), abajo(maxPuja));
       if (nueva > f.puja) out.push({ ...base, tipo: "subir", antes: f.puja, despues: nueva, motivo: `ACOS ${pct(acos)} por debajo del ${pct(p.acos)} y conversión ${pct(convFila)}; techo ${maxPuja.toFixed(2)} €`, datos: d2 });
+    }
+  }
+
+  // Campañas por encima del equilibrio.
+  const camp: Record<string, { nombre: string; clics: number; coste: number; pedidos: number; ventas: number; porSku: Record<string, number>; filas: Fila[] }> = {};
+  for (const f of filas) {
+    if (f.estado.toUpperCase() !== "ENABLED" || excluida(f.campaignName)) continue;
+    const s = skuGrupo[f.adGroupId];
+    if (!s) continue;
+    const c = (camp[f.campaignId] ??= { nombre: f.campaignName, clics: 0, coste: 0, pedidos: 0, ventas: 0, porSku: {}, filas: [] });
+    c.clics += f.clics; c.coste += f.coste; c.pedidos += f.pedidos; c.ventas += f.ventas;
+    c.porSku[s] = (c.porSku[s] ?? 0) + f.coste + 1e-9;
+    c.filas.push(f);
+  }
+  for (const [cid, c] of Object.entries(camp)) {
+    const sku = Object.entries(c.porSku).sort((a, b) => b[1] - a[1])[0][0];
+    const p = cfg.productos[sku];
+    if (p.liquidacion) continue;
+    const conv = convProducto(sku);
+    const minClics = Math.ceil(2 / conv);
+    const equilibrio = p.contribucion / p.pvp;
+    const acos = c.ventas > 0 ? c.coste / c.ventas : Infinity;
+    const juzgable = c.clics >= minClics || c.coste > (c.pedidos + 1) * p.contribucion;
+    if (!juzgable || acos <= equilibrio) continue;
+    // Dentro de una campaña que pierde no se sube nada.
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].campaignId === cid && out[i].tipo === "subir") out.splice(i, 1);
+    const yaPropuestas = new Set(out.filter((x) => x.campaignId === cid).map((x) => x.keywordId));
+    const datosC = { campana_clics: c.clics, campana_coste: c2(c.coste), campana_pedidos: c.pedidos, campana_ventas: c2(c.ventas), campana_acos: acos === Infinity ? null : c2(acos * 100) / 100, equilibrio: c2(equilibrio * 1000) / 1000, min_clics: minClics, dias };
+    for (const f of c.filas) {
+      if (yaPropuestas.has(f.keywordId) || f.puja == null || enEsperaFila(f.keywordId, f.campaignName)) continue;
+      const nueva = Math.max(arriba(f.puja * 0.8), cfg.pujaMinima);
+      if (nueva < f.puja) out.push({ campaignId: cid, campaignName: c.nombre, adGroupId: f.adGroupId, keywordId: f.keywordId, texto: f.texto, matchType: f.matchType, sku,
+        tipo: "bajar", antes: f.puja, despues: nueva,
+        motivo: `Campaña «${c.nombre}»: ACOS ${acos === Infinity ? "sin ventas" : pct(acos)} por encima del equilibrio (${pct(equilibrio)}); −20 %`, datos: datosC });
     }
   }
 

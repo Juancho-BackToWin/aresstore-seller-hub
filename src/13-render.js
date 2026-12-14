@@ -2235,8 +2235,20 @@ onCountryChange();
 onRetProc();
 refreshAll();
 renderHome();
-/* Se entra siempre por el lanzador, salvo que se vuelva con la app abierta. */
-if(location.hash==='#gestion') openApp();
+/* Se entra siempre por el lanzador, salvo que se vuelva con la app abierta.
+   #gestion/<vista> abre directamente esa pantalla (lo usan los enlaces del Arestora Hub).
+   La dirección recuerda la pantalla abierta, así que una recarga (también la de la
+   actualización automática) vuelve a la misma pantalla y no al Panel. */
+(function(){
+  document.querySelectorAll('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => {
+    if((location.hash||'').indexOf('#gestion') === 0){ try{ history.replaceState(null,'','#gestion/'+b.dataset.view); }catch(e){} }
+  }));
+  const m = /^#gestion(?:\/([a-z]+))?$/.exec(location.hash||'');
+  if(!m) return;
+  openApp();
+  if(m[1] && document.querySelector('.nav-item[data-view="'+m[1]+'"]')) go(m[1]);
+  else { try{ history.replaceState(null,'','#gestion/panel'); }catch(e){} }
+})();
 
 
 /* =========================================================================

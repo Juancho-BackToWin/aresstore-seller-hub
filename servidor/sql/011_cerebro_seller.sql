@@ -94,3 +94,11 @@ begin
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
+
+-- 011b · estados que usan las tareas del cerebro. Hasta hoy el CHECK solo
+-- admitía propuesta/aprobada/rechazada/ejecutada/caducada, y las filas con
+-- 'decidida', 'alerta' o 'informe' se rechazaban sin que nadie lo viera.
+alter table public.amz_recomendaciones drop constraint if exists amz_recomendaciones_estado_check;
+alter table public.amz_recomendaciones add constraint amz_recomendaciones_estado_check check (estado = any (array[
+  'propuesta','aprobada','rechazada','ejecutada','caducada',
+  'decidida','alerta','informe','descartada','lanzamiento','traspasado']));

@@ -14,6 +14,13 @@
    Traducciones: puntuación −2 → «muy mal (se revierte)»; null → «Aún no se ha medido».
    Decidir: el botón Aprobar llama a amz_panel_decidir con {p_id:300, p_decision:'aprobada'}.
    LA TRAMPA: si la explicación no se escapase, el <img onerror> entraría en la página.
+   20-dic (012): la fila 300 trae plazo 2026-12-24 → «quedan 5 días» desde el 19-dic
+     y lo que pasa si no responde. Control: ppc en sombra → «En prueba».
+     Activar sin escribir ACTIVAR no llama al servidor. Pausar llama a
+     amz_panel_cerebro_pausa con true. Mes de noviembre: antes de fijos −140,50 €
+     y beneficio −610,50 €. Reposición: FBA0103 mandar 21. Producto FBA0500
+     clase dejar_de_reponer → «Casi no gana». Un SKU con HTML en el motivo de
+     la clasificación (trampa XSS 2).
    ═══════════════════════════════════════════════════════════════════════════ */
 'use strict';
 const { chromium } = require('playwright');
@@ -28,14 +35,22 @@ const check = (label, cond, extra) => {
 const DATOS = {
   esperan:[{id:300, creada:'2026-12-19T09:00:00Z', cerebro:'operativo', modulo:'cerebro_operativo', sku:'FBA0102',
     accion:'No reponer FBA0102', explicacion:'Propongo no volver a comprar FBA0102: cada venta deja 1,04 €.',
-    motivo:'Contribución medida a 60 días', impacto_eur_mes:15, confianza:'media', estado:'propuesta'}],
+    motivo:'Contribución medida a 60 días', impacto_eur_mes:15, confianza:'media', estado:'propuesta',
+    plazo:'2026-12-24', si_no_responde:'Se termina lo que hay y no se compra más'}],
   hecho:[
     {id:303, creada:'2026-12-18T10:00:00Z', cerebro:'operativo', sku:'FBA0500', accion:'<img src=x onerror="window.__xss=1"> puja', explicacion:null, estado:'decidida', puntuacion:null, ventana_hasta:'2027-01-01'},
     {id:301, creada:'2026-12-17T10:00:00Z', cerebro:'operativo', sku:'FBA0103', accion:'Bajar pujas 20 %', explicacion:'He bajado un 20 % lo que pagamos por clic en la pulsera.', estado:'ejecutada', puntuacion:1, resultado:'ACOS 24 % → 17 %'},
     {id:302, creada:'2026-12-10T10:00:00Z', cerebro:'producto', sku:null, accion:'Analizar candidato', explicacion:'He estudiado un producto nuevo.', estado:'decidida', puntuacion:null, ventana_hasta:'2026-12-24'}],
   progreso:[{mes:'2026-12-01', cerebro:'operativo', evaluadas:4, puntuacion_media:0.75, empeoraron:1}],
   aprendizajes:[{id:1, area:'ppc', aprendizaje:'Las automáticas con pujas bajas son lo rentable.', evidencia:'ACOS 7,3 %', aplica_a:'cuenta', veces_confirmado:3}],
-  jugadas:{validada:2, refutada:1}
+  jugadas:{validada:2, refutada:1},
+  control:{pausa:false, modo:{ppc:'sombra', precios:'apagado', inventario:'informa'}},
+  cartera:{objetivo_mes:500, beneficio_medio:-563.67, fijos_mes_siguiente:470, fijos_estimados:false, brecha:1063.67},
+  meses:[{mes:'2026-11-01', dias:30, completo:true, ventas_sin_iva:1041.28, contribucion_productos:167.62, tarifas_cuenta:-92.43, publicidad:-215.69, antes_de_fijos:-140.5, fijos:470, beneficio:-610.5}],
+  productos:[{sku:'FBA0500', unidades:44, ventas_sin_iva:667.88, contribucion_ud:1.75, neto_pct:-0.0454, stock:40, clase:'dejar_de_reponer', motivo:'Gana -4,5 %'},
+             {sku:'ZZ<img src=x onerror="window.__xss2=1">', unidades:1, ventas_sin_iva:1, contribucion_ud:null, neto_pct:null, stock:0, clase:'sin_coste', motivo:'<b>x</b>'}],
+  reposicion:[{sku:'FBA0103', stock:31, entrantes:0, ritmo_dia:0.694, factor_temporada:0.79, dias_cobertura:45, enviar:21, clase:'optimizar', decision:'enviar', explicacion:'Manda 21 uds'}],
+  mercado:[]
 };
 
 (async () => {
@@ -43,10 +58,11 @@ const DATOS = {
   const ctx = await browser.newContext({timezoneId:'Europe/Madrid'});
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  const decisiones = [];
+  const decisiones = []; const llamadas = [];
   await page.route('https://hqmshjjhzwkuumoiksou.supabase.co/**', async route => {
     const url = route.request().url();
     const f = url.split('/rpc/')[1] || '';
+    if(f && f!=='amz_panel_cerebro') llamadas.push({f, b:JSON.parse(route.request().postData()||'{}')});
     if(f==='amz_panel_cerebro') return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(DATOS)});
     if(f==='amz_panel_decidir'){ decisiones.push(JSON.parse(route.request().postData()||'{}'));
       return route.fulfill({status:200, contentType:'application/json', body:'{"id":300,"estado":"aprobada"}'}); }
@@ -58,6 +74,16 @@ const DATOS = {
   await page.waitForTimeout(300);
 
   console.log('\n1 · Traducciones y resumen (puros)');
+  const q = await page.evaluate(()=>({
+    c1:cerebroClaseLlana('dejar_de_reponer'), r1:cerebroRepoLlana('urgente'), m1:cerebroModoLlano('sombra'),
+    d5:cerebroDiasHasta('2026-12-24', new Date(2026,11,19,12)), dm1:cerebroDiasHasta('2026-12-18', new Date(2026,11,19,12)), dn:cerebroDiasHasta(null, new Date())
+  }));
+  check('clase dejar_de_reponer en llano', /Casi no gana/.test(q.c1), q.c1);
+  check('reposición urgente → «Manda ya»', q.r1==='Manda ya', q.r1);
+  check('modo sombra en llano', /En prueba/.test(q.m1), q.m1);
+  check('días hasta el plazo: 24-dic desde el 19-dic = 5', q.d5===5, q.d5);
+  check('plazo de ayer = −1', q.dm1===-1, q.dm1);
+  check('sin plazo → null', q.dn===null, q.dn);
   const p = await page.evaluate((D)=>({
     e1:cerebroEstadoLlano('decidida'), e2:cerebroEstadoLlano('raro'),
     pM2:cerebroPuntuacionLlana(-2), pNull:cerebroPuntuacionLlana(null), p1:cerebroPuntuacionLlana(1), p0:cerebroPuntuacionLlana(0),
@@ -82,8 +108,15 @@ const DATOS = {
   check('fila sin medir dice cuándo se comprueba', /se comprueba el 2026-12-24/.test(txt));
   check('fila sin explicación lo avisa', /sin explicación llana/.test(txt));
   check('enseña la lección y las jugadas', /automáticas con pujas bajas/.test(txt) && /2 confirmadas/.test(txt) && /1 que aquí no funcionan/.test(txt));
-  const xss = await page.evaluate(()=>window.__xss===1);
-  check('el HTML de una acción no se ejecuta', !xss);
+  const xss = await page.evaluate(()=>window.__xss===1 || window.__xss2===1);
+  check('el HTML de una acción o de un SKU no se ejecuta', !xss);
+  check('enseña el plazo y lo que pasa si no responde', /Plazo: 2026-12-24/.test(txt) && /Si no dices nada: Se termina lo que hay/.test(txt));
+  check('enseña el modo de la mano de anuncios', /En prueba: calcula y apunta/.test(txt));
+  check('enseña noviembre: antes de fijos y beneficio', /140,50/.test(txt) && /610,50/.test(txt), txt.match(/2026-11[^\n]{0,200}/)?.[0]);
+  check('enseña la brecha hasta el objetivo', /Faltan €?1\.?063,67/.test(txt));
+  check('enseña cuánto mandar: FBA0103 21 uds', /Hoy toca mandar: FBA0103 21 uds/.test(txt));
+  check('clasificación en llano', /Casi no gana/.test(txt));
+  check('guía de Product Opportunity Explorer', /Product Opportunity Explorer/.test(txt));
 
   console.log('\n3 · Decidir desde el Hub');
   await page.click('button:has-text("Aprobar")');
@@ -91,6 +124,16 @@ const DATOS = {
   check('llama a amz_panel_decidir con la fila 300 y «aprobada»', decisiones.length===1 && decisiones[0].p_id===300 && decisiones[0].p_decision==='aprobada', JSON.stringify(decisiones));
   const txt2 = await page.textContent('#cerebroCuerpo');
   check('confirma lo guardado en lenguaje llano', /Guardado: aprobado/.test(txt2));
+
+  console.log('\n3b · Control');
+  await page.selectOption('#cerebroModo_ppc', 'activo');
+  await page.click('tr:has(#cerebroModo_ppc) button:has-text("Guardar")');
+  await page.waitForTimeout(300);
+  check('activar sin escribir ACTIVAR no llama al servidor', !llamadas.some(x=>x.f==='amz_panel_cerebro_modo'), JSON.stringify(llamadas));
+  check('y lo explica', /escribe ACTIVAR/.test(await page.textContent('#cerebroCuerpo')));
+  await page.click('button:has-text("Pausar el cerebro")');
+  await page.waitForTimeout(500);
+  check('pausar llama a amz_panel_cerebro_pausa con true', llamadas.some(x=>x.f==='amz_panel_cerebro_pausa' && x.b.p_pausa===true), JSON.stringify(llamadas));
 
   console.log('\n4 · Sin sesión');
   await page.evaluate(()=>{ localStorage.removeItem('aresstore_sb_sesion'); renderCerebro(); });

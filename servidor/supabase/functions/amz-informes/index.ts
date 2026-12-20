@@ -4,6 +4,7 @@
 //
 // Uso (cabecera x-recolector-key = amz_config.recolector_key):
 //   POST ?accion=crear&tipo=GET_FBA_INVENTORY_PLANNING_DATA&mercados=ES
+//        (GET_SALES_AND_TRAFFIC_REPORT admite &dias=30, máx. 60)
 //        → { reportId }
 //   POST ?accion=leer&id=<reportId>&tipo=…&mercados=ES
 //        → si está hecho, guarda 'spapi/informes/<tipo>/<PAIS>/<fecha Madrid>'
@@ -18,6 +19,9 @@ const TIPOS = new Set([
   "GET_FBA_STORAGE_FEE_CHARGES_DATA",
   "GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA",
   "GET_MERCHANT_LISTINGS_ALL_DATA",
+  // Tráfico y conversión por ficha (agregado, sin compradores). Necesita el
+  // permiso de «Análisis de marcas / Ventas y tráfico» de la app de SP-API.
+  "GET_SALES_AND_TRAFFIC_REPORT",
 ]);
 const SB = Deno.env.get("SUPABASE_URL")!;
 const SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -75,7 +79,15 @@ Deno.serve(async (req) => {
   try {
     const tk = await token();
     if (accion === "crear") {
-      const j = await api(tk, "/reports/2021-06-30/reports", { method: "POST", body: JSON.stringify({ reportType: tipo, marketplaceIds: [MP[pais]] }) });
+      const cuerpo: Record<string, unknown> = { reportType: tipo, marketplaceIds: [MP[pais]] };
+      if (tipo === "GET_SALES_AND_TRAFFIC_REPORT") {
+        const dias = Math.min(60, Math.max(1, Number(u.searchParams.get("dias") ?? 30)));
+        const fin = new Date(Date.now() - 2 * 864e5), ini = new Date(fin.getTime() - (dias - 1) * 864e5);
+        cuerpo.dataStartTime = ini.toISOString().slice(0, 10) + "T00:00:00Z";
+        cuerpo.dataEndTime = fin.toISOString().slice(0, 10) + "T23:59:59Z";
+        cuerpo.reportOptions = { dateGranularity: "DAY", asinGranularity: "CHILD" };
+      }
+      const j = await api(tk, "/reports/2021-06-30/reports", { method: "POST", body: JSON.stringify(cuerpo) });
       return json({ ok: true, reportId: j.reportId });
     }
     if (accion === "leer") {

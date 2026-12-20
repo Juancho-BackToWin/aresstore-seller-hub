@@ -11,8 +11,13 @@
    la sesión del titular, la misma de «En vivo». Lo escriben las tareas del
    cerebro (manual: CEREBRO-SELLER.md en el proyecto).
 
+   20-dic: control (pausa y modo de cada mano), dinero mes a mes, productos
+   clasificados, cuánto mandar a Amazon, plazos de cada decisión y subida de
+   exportaciones de mercado (servidor/sql/012_cerebro_afinado.sql).
+
    QUÉ NO HACE.
-   · No calcula nada: enseña lo que el cerebro ha medido y escrito. Si una fila
+   · No calcula nada: enseña lo que el cerebro ha medido y escrito; los números
+     salen de las funciones del servidor, no de esta pantalla. Si una fila
      no trae explicación llana, enseña la acción técnica tal cual y lo dice.
    · Solo deja decidir lo que el cerebro marca como «necesita tu OK»
      (requiere_ok): comprar stock, destruir inventario, cerrar un ASIN, vender en
@@ -41,6 +46,23 @@ function cerebroPuntuacionLlana(p){
 }
 function cerebroQuienLlano(c){
   return ({operativo:'Gestión de la cuenta', producto:'Productos nuevos', investigador:'Investigación'})[c] || (c || '—');
+}
+function cerebroClaseLlana(c){
+  return ({mantener:'Gana dinero: mantener', optimizar:'Gana poco: mejorar', dejar_de_reponer:'Casi no gana: no reponer más de lo justo',
+    liquidar:'Para liquidar', sin_coste:'Falta su coste', sin_ventas:'Sin ventas', sin_clasificar:'Sin clasificar'})[c] || (c || '—');
+}
+function cerebroRepoLlana(d){
+  return ({urgente:'Manda ya', enviar:'Manda', esperar:'No hace falta', no_reponer:'No se repone', sin_ventas:'No vende'})[d] || (d || '—');
+}
+function cerebroModoLlano(m){
+  return ({apagado:'Apagada', sombra:'En prueba: calcula y apunta, no toca nada', informa:'Solo informa', activo:'Activa: aplica cambios'})[m] || (m || '—');
+}
+/* Días que faltan hasta un plazo (AAAA-MM-DD), contando desde hoy. */
+function cerebroDiasHasta(plazo, hoy){
+  if(!plazo) return null;
+  const a = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const [y,m,d] = String(plazo).slice(0,10).split('-').map(Number);
+  return Math.round((Date.UTC(y, m-1, d) - a) / 864e5);
 }
 /* Resumen para la cabecera: cuántas esperan, cuántas hechas en 7 días, nota del último mes. */
 function cerebroResumen(D, hoy){
@@ -81,6 +103,28 @@ async function cerebroDecidir(id, decision){
   }catch(e){ CEREBRO.error = 'No se ha podido guardar tu decisión: '+e.message; renderCerebro(); }
 }
 
+async function cerebroRpc(fn, args, ok){
+  const token = await vivoToken().catch(()=>null);
+  if(!token){ CEREBRO.error = 'Tu sesión ha caducado. Entra de nuevo en «En vivo».'; renderCerebro(); return; }
+  try{ await vivoRpc(fn, args, token); CEREBRO.aviso = ok; CEREBRO.error = ''; CEREBRO.cargado = null; await cerebroCargar(); }
+  catch(e){ CEREBRO.error = 'No se ha podido guardar: '+e.message; renderCerebro(); }
+}
+function cerebroPausa(p){ return cerebroRpc('amz_panel_cerebro_pausa', {p_pausa:p}, p ? 'Cerebro en pausa: no cambiará nada hasta que lo reanudes.' : 'Cerebro reanudado.'); }
+function cerebroModo(mano){
+  const modo = (document.getElementById('cerebroModo_'+mano)||{}).value;
+  const conf = (document.getElementById('cerebroConf_'+mano)||{}).value || '';
+  if(modo==='activo' && conf.trim().toUpperCase()!=='ACTIVAR'){ CEREBRO.error = 'Para activar una mano escribe ACTIVAR en la casilla de al lado.'; renderCerebro(); return; }
+  return cerebroRpc('amz_panel_cerebro_modo', {p_mano:mano, p_modo:modo, p_confirmacion:conf}, 'Guardado: '+mano+' → '+cerebroModoLlano(modo)+'.');
+}
+async function cerebroSubir(){
+  const f = (document.getElementById('cerebroFichero')||{}).files;
+  const fuente = (document.getElementById('cerebroFuente')||{}).value || 'otra';
+  if(!f || !f.length){ CEREBRO.error = 'Elige primero el fichero.'; renderCerebro(); return; }
+  if(f[0].size > 3*1024*1024){ CEREBRO.error = 'El fichero pasa de 3 MB.'; renderCerebro(); return; }
+  const texto = await f[0].text();
+  return cerebroRpc('amz_panel_subir_documento', {p_fuente:fuente, p_nombre:f[0].name, p_texto:texto}, 'Exportación guardada: el cerebro de producto la usará en su próxima pasada.');
+}
+
 /* ── Pintado ────────────────────────────────────────────────────────────── */
 function cerebroTexto(r){
   return r.explicacion ? esc(r.explicacion)
@@ -102,12 +146,77 @@ function cerebroHtml(D, hoy){
     h += '<div class="panel" style="border-left:4px solid var(--warn);margin:10px 0">'+
       '<p><strong>'+cerebroTexto(r)+'</strong></p>'+
       (r.impacto_eur_mes!=null ? '<p class="desc">Efecto estimado: '+vivoEur(Number(r.impacto_eur_mes))+' al mes · confianza '+esc(r.confianza||'—')+'</p>' : '')+
+      (r.plazo ? (function(){ const d = cerebroDiasHasta(r.plazo, hoy);
+          return '<p class="desc"><strong>Plazo: '+esc(r.plazo)+'</strong>'+(d===null?'':d<0?' (vencido)':d===0?' (hoy)':' (quedan '+d+' días)')+
+            (r.si_no_responde ? ' · Si no dices nada: '+esc(r.si_no_responde) : '')+'</p>'; })() : '')+
       (r.motivo ? '<details><summary>Por qué</summary><p class="desc">'+esc(r.motivo)+'</p></details>' : '')+
       '<div class="field"><label>Nota (opcional)</label><input type="text" id="cerebroNota'+r.id+'"></div>'+
       '<button class="btn primary" onclick="cerebroDecidir('+r.id+',\'aprobada\')">Aprobar</button> '+
       '<button class="btn" onclick="cerebroDecidir('+r.id+',\'rechazada\')">Rechazar</button></div>';
   });
   h += '</div>';
+
+
+  /* Control: pausa y manos */
+  const C = D.control || {}; const M = C.modo || {};
+  h += '<div class="panel"><h2>Control del cerebro</h2>'+
+    '<p class="desc">'+(C.pausa ? '<strong>Está en pausa</strong>: sigue leyendo datos e informando, pero no cambia nada.' : 'Trabajando, dentro de sus límites.')+'</p>'+
+    (C.pausa ? '<button class="btn primary" onclick="cerebroPausa(false)">Reanudar</button>' : '<button class="btn" onclick="cerebroPausa(true)">Pausar el cerebro</button>')+
+    '<div class="tbl-wrap" style="margin-top:10px"><table class="grid"><thead><tr><th>Mano</th><th>Ahora</th><th>Cambiar a</th><th></th></tr></thead><tbody>'+
+    [['ppc','Anuncios'],['precios','Precios'],['inventario','Reposición']].map(([k,et])=>'<tr><td>'+et+'</td><td>'+esc(cerebroModoLlano(M[k]))+'</td><td>'+
+      '<select id="cerebroModo_'+k+'">'+['apagado','sombra','informa','activo'].map(o=>'<option value="'+o+'"'+(M[k]===o?' selected':'')+'>'+esc(cerebroModoLlano(o))+'</option>').join('')+'</select> '+
+      '<input type="text" id="cerebroConf_'+k+'" placeholder="escribe ACTIVAR para activar" style="width:14em"></td>'+
+      '<td><button class="btn sm" onclick="cerebroModo(\''+k+'\')">Guardar</button></td></tr>').join('')+
+    '</tbody></table></div>'+
+    '<p class="hint">Los límites no dependen de esta pantalla: aunque una mano esté activa, el código no deja mover una puja más de un 20 %, ni tocar algo cambiado hace menos de 72 h, ni pasar el tope de gasto del mes.</p></div>';
+
+  /* Dinero, mes a mes */
+  const ca = D.cartera || {};
+  h += '<div class="panel"><h2>¿Gana dinero la cuenta?</h2>'+
+    '<p class="desc">Ventas sin IVA, menos lo que cobra Amazon, menos lo que te costó el producto, menos almacenaje y anuncios. Fórmula única, calculada por el código.</p>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>Mes</th><th class="r">Ventas sin IVA</th><th class="r">Productos</th><th class="r">Almacenaje y tarifas</th><th class="r">Anuncios</th><th class="r">Antes de fijos</th><th class="r">Fijos</th><th class="r">Beneficio</th></tr></thead><tbody>'+
+    ((D.meses||[]).map(m=>'<tr><td>'+esc(String(m.mes).slice(0,7))+(m.completo?'':' <span class="hint">(hasta el día '+num(m.dias)+')</span>')+'</td><td class="r">'+vivoEur(Number(m.ventas_sin_iva))+
+      '</td><td class="r">'+vivoEur(Number(m.contribucion_productos))+'</td><td class="r">'+vivoEur(Number(m.tarifas_cuenta))+'</td><td class="r">'+vivoEur(Number(m.publicidad))+
+      '</td><td class="r"><strong>'+vivoEur(Number(m.antes_de_fijos))+'</strong></td><td class="r">'+vivoEur(-Number(m.fijos))+'</td><td class="r"><strong>'+vivoEur(Number(m.beneficio))+'</strong></td></tr>').join('') || '<tr><td colspan="8">Sin datos.</td></tr>')+
+    '</tbody></table></div>'+
+    (ca.objetivo_mes!=null ? '<p class="desc">Objetivo: '+vivoEur(Number(ca.objetivo_mes))+' de beneficio al mes. Media de los 3 últimos meses completos: '+vivoEur(Number(ca.beneficio_medio))+
+      ' (fijos de '+vivoEur(Number(ca.fijos_mes_siguiente))+(ca.fijos_estimados?', estimados':'')+'). <strong>Faltan '+vivoEur(Number(ca.brecha))+' al mes.</strong></p>' : '')+
+    '</div>';
+
+  /* Productos */
+  h += '<div class="panel"><h2>Tus productos, uno a uno</h2>'+
+    '<p class="desc">Últimos 60 días. «Gana tras anuncios» es lo que queda de cada venta sin IVA después de Amazon, el coste y los anuncios. Mientras no haya 60 días de anuncios por producto, se reparten por ventas (estimado).</p>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>Producto</th><th class="r">Uds</th><th class="r">Ventas sin IVA</th><th class="r">Gana por unidad</th><th class="r">Gana tras anuncios</th><th class="r">Stock</th><th>Qué hacer</th></tr></thead><tbody>'+
+    ((D.productos||[]).map(k=>'<tr><td>'+esc(k.sku)+'</td><td class="r">'+num(k.unidades)+'</td><td class="r">'+vivoEur(Number(k.ventas_sin_iva))+
+      '</td><td class="r">'+(k.contribucion_ud==null?'—':vivoEur(Number(k.contribucion_ud)))+'</td><td class="r">'+(k.neto_pct==null?'—':(Number(k.neto_pct)*100).toFixed(1)+' %')+
+      '</td><td class="r">'+(k.stock==null?'—':num(k.stock))+'</td><td>'+esc(cerebroClaseLlana(k.clase))+'<br><span class="hint">'+esc(k.motivo||'')+'</span></td></tr>').join('') || '<tr><td colspan="7">Sin datos.</td></tr>')+
+    '</tbody></table></div></div>';
+
+  /* Reposición */
+  const repo = (D.reposicion||[]).filter(x=>x.decision!=='sin_ventas');
+  const mandar = repo.filter(x=>Number(x.enviar)>0);
+  h += '<div class="panel"><h2>Cuánto mandar a Amazon</h2>'+
+    '<p class="desc">Para no quedarte corto ni pasarte: el cerebro mira lo que vende cada producto (más peso a los últimos 30 días), lo corrige por cómo fue esta época el año pasado y calcula lo que hay que mandar para tener unos 60 días de stock cuando llegue el envío. '+
+    (mandar.length ? '<strong>Hoy toca mandar: '+mandar.map(x=>esc(x.sku)+' '+num(x.enviar)+' uds').join(', ')+'.</strong>' : 'Hoy no hace falta mandar nada.')+'</p>'+
+    '<div class="tbl-wrap"><table class="grid"><thead><tr><th>Producto</th><th class="r">En Amazon</th><th class="r">En camino</th><th class="r">Vende al día</th><th class="r">Días que te dura</th><th class="r">Mandar</th><th>Explicación</th></tr></thead><tbody>'+
+    (repo.map(x=>'<tr><td>'+esc(x.sku)+'</td><td class="r">'+num(x.stock)+'</td><td class="r">'+num(x.entrantes)+'</td><td class="r">'+Number(x.ritmo_dia).toFixed(2)+
+      '</td><td class="r">'+(x.dias_cobertura==null?'—':num(x.dias_cobertura))+'</td><td class="r"><strong>'+(Number(x.enviar)>0?num(x.enviar):'—')+'</strong><br><span class="hint">'+esc(cerebroRepoLlana(x.decision))+
+      '</span></td><td>'+esc(x.explicacion||'')+'</td></tr>').join('') || '<tr><td colspan="7">Sin datos de inventario.</td></tr>')+
+    '</tbody></table></div></div>';
+
+  /* Exportaciones de mercado */
+  h += '<div class="panel"><h2>Subir datos de mercado</h2>'+
+    '<p class="desc">Para que el cerebro de productos nuevos mida en vez de estimar. Sirve el CSV de Product Opportunity Explorer, Keepa, Helium 10 o Jungle Scout (máx. 3 MB; no se aceptan ficheros con datos de compradores).</p>'+
+    '<details><summary>Cómo descargar la exportación de Product Opportunity Explorer</summary><ol class="desc">'+
+      '<li>Entra en Seller Central España → menú <strong>Crecimiento</strong> → <strong>Product Opportunity Explorer</strong>.</li>'+
+      '<li>Busca el nicho (por ejemplo «gamuza secado coche») y ábrelo.</li>'+
+      '<li>En la pestaña <strong>Productos</strong> o <strong>Términos de búsqueda</strong>, pulsa <strong>Descargar</strong> (CSV).</li>'+
+      '<li>Súbelo aquí eligiendo «Product Opportunity Explorer».</li></ol></details>'+
+    '<div class="field"><label>Fuente</label><select id="cerebroFuente"><option value="poe">Product Opportunity Explorer</option><option value="keepa">Keepa</option><option value="helium10">Helium 10</option><option value="junglescout">Jungle Scout</option><option value="otra">Otra</option></select></div>'+
+    '<div class="field"><label>Fichero</label><input type="file" id="cerebroFichero" accept=".csv,.txt,.tsv"></div>'+
+    '<button class="btn" onclick="cerebroSubir()">Subir exportación</button>'+
+    ((D.mercado||[]).length ? '<p class="hint">Ya subidas: '+(D.mercado||[]).slice(0,8).map(m=>esc(m.clave.replace(/^mercado\//,''))).join(' · ')+'</p>' : '')+
+    '</div>';
 
   h += '<div class="panel"><h2>Lo que ha hecho el cerebro</h2>'+
     '<p class="desc">Cada decisión lleva qué se mide y cuándo se comprueba. Cuando llega la fecha, el cerebro mira si salió bien y, si salió mal, lo corrige solo.</p>'+

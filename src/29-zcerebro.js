@@ -15,6 +15,10 @@
    clasificados, cuánto mandar a Amazon, plazos de cada decisión y subida de
    exportaciones de mercado (servidor/sql/012_cerebro_afinado.sql).
 
+   20-dic, noche: semáforo de salud arriba del todo (amz_panel_salud,
+   servidor/sql/015_cerebro_salud.sql). Verde funciona, amarillo algo falla,
+   rojo no funciona; gris si no se ha podido comprobar (nunca verde por defecto).
+
    QUÉ NO HACE.
    · No calcula nada: enseña lo que el cerebro ha medido y escrito; los números
      salen de las funciones del servidor, no de esta pantalla. Si una fila
@@ -24,7 +28,47 @@
      otro país o cambiar límites. Lo demás ya está decidido por el cerebro.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const CEREBRO = { datos:null, cargado:null, cargando:false, error:'', aviso:'' };
+const CEREBRO = { datos:null, salud:null, cargado:null, cargando:false, error:'', aviso:'' };
+
+/* ── Semáforo de salud (20-dic, 015_cerebro_salud.sql) ──────────────────────
+   Juancho: «si está verde funciona, amarillo algún fallo y en rojo el cerebro
+   no funciona». El color lo calcula amz_panel_salud() en el servidor; aquí solo
+   se pinta. Si el servidor no responde, el semáforo NO sale verde: sale gris
+   con «no sé», porque un verde por defecto es justo el número creíble y falso
+   que METODO prohíbe. */
+const SEMAFORO_COLOR = { verde:'var(--go)', amarillo:'var(--caution)', rojo:'var(--stop)', gris:'var(--muted-2)' };
+function cerebroSemaforoLlano(c){
+  return ({verde:'Funciona', amarillo:'Funciona, pero algo falla', rojo:'No funciona', gris:'No lo sé'})[c] || 'No lo sé';
+}
+function cerebroSemaforoHtml(S){
+  const ok = S && ['verde','amarillo','rojo'].includes(S.color);
+  const c = ok ? S.color : 'gris';
+  const titulo = ok ? esc(S.resumen || cerebroSemaforoLlano(c)) : 'No he podido comprobar si el cerebro funciona.';
+  const luces = ['rojo','amarillo','verde'].map(k=>
+    '<span data-luz="'+k+'" style="display:block;width:30px;height:30px;border-radius:50%;margin:5px auto;background:'+
+    (k===c ? SEMAFORO_COLOR[k] : 'var(--hair)')+';'+(k===c ? 'box-shadow:0 0 14px '+SEMAFORO_COLOR[k]+';' : 'opacity:.5;')+'"></span>').join('');
+  let h = '<div class="panel" id="cerebroSemaforo" data-color="'+c+'" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;border-left:6px solid '+SEMAFORO_COLOR[c]+'">'+
+    '<div style="background:var(--ink);border-radius:22px;padding:6px 8px">'+luces+'</div>'+
+    '<div style="flex:1;min-width:220px"><h2 style="margin:0 0 4px">'+titulo+'</h2>'+
+    '<p class="desc" style="margin:0">'+(c==='verde' ? 'Todas las piezas están vivas.' :
+       c==='amarillo' ? 'Sigue trabajando. Abajo verás qué pieza falla.' :
+       c==='rojo' ? '<strong>Nadie vigila stock, anuncios ni precios mientras esté en rojo.</strong> Abre una conversación en el proyecto del Seller y di «el semáforo del cerebro está en rojo».' :
+       'Puede que tu sesión haya caducado o que el servidor no responda. Pulsa «Actualizar».')+
+    (S && S.calculado ? ' <span class="hint">Comprobado '+esc(vivoFechaCorta(S.calculado))+'.</span>' : '')+'</p></div></div>';
+  if(ok && (S.senales||[]).length){
+    const orden = {rojo:0, amarillo:1, verde:2, gris:3};
+    const ss = (S.senales||[]).slice().sort((a,b)=>(orden[a.color]??9)-(orden[b.color]??9));
+    h += '<details class="panel"'+(c==='verde' ? '' : ' open')+'><summary><strong>Qué mira el semáforo</strong> · '+
+      ss.filter(x=>x.color==='verde').length+' de '+ss.filter(x=>x.color!=='gris').length+' en verde</summary>'+
+      '<div class="tbl-wrap"><table class="grid"><tbody>'+
+      ss.map(x=>'<tr data-senal="'+esc(x.clave)+'"><td style="width:22px"><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:'+
+        (SEMAFORO_COLOR[x.color]||SEMAFORO_COLOR.gris)+'"></span></td><td><strong>'+esc(x.nombre)+'</strong>'+
+        (x.color==='gris' ? ' <span class="hint">(aún no le toca)</span>' : '')+'</td><td>'+esc(x.texto||'')+'</td></tr>').join('')+
+      '</tbody></table></div>'+
+      '<p class="hint">Verde si todo está vivo. Amarillo si algo se ha saltado una vez o ha fallado. Rojo si los datos, las tareas automáticas o las pasadas diaria o semanal llevan demasiado sin dar señal. El investigador y el cerebro de producto, como mucho, ponen amarillo.</p></details>';
+  }
+  return h;
+}
 
 /* ── Traducciones a lenguaje llano (puras; las prueba tests/cerebro.test.js) ── */
 function cerebroEstadoLlano(e){
@@ -85,7 +129,11 @@ async function cerebroCargar(){
   if(!token){ renderCerebro(); return; }
   CEREBRO.cargando = true; CEREBRO.error = ''; renderCerebro();
   try{
-    CEREBRO.datos = await vivoRpc('amz_panel_cerebro', {}, token);
+    const [datos, salud] = await Promise.all([
+      vivoRpc('amz_panel_cerebro', {}, token),
+      vivoRpc('amz_panel_salud', {}, token).catch(()=>null)   // si falla, el semáforo sale gris, no verde
+    ]);
+    CEREBRO.datos = datos; CEREBRO.salud = salud;
     CEREBRO.cargado = new Date();
   }catch(e){
     CEREBRO.error = e.permiso ? 'Tu sesión no tiene permiso o ha caducado. Entra de nuevo en «En vivo».' : 'No se ha podido leer el cerebro: '+e.message;
@@ -143,7 +191,12 @@ function cerebroHtml(D, hoy){
     '<p class="desc">Solo lo imprescindible: comprar stock, destruir inventario, cerrar un producto, vender en otro país o cambiar los límites. Todo lo demás lo decide el cerebro.</p>';
   if(!(D.esperan||[]).length) h += '<p>Nada pendiente.</p>';
   (D.esperan||[]).forEach(r=>{
-    h += '<div class="panel" style="border-left:4px solid var(--warn);margin:10px 0">'+
+    if(r.modulo==='cerebro_salud'){   // alerta del semáforo: no se aprueba ni se rechaza, se cierra sola al volver el verde
+      h += '<div class="panel" style="border-left:4px solid var(--stop);margin:10px 0"><p><strong>'+cerebroTexto(r)+'</strong></p>'+
+        '<p class="hint">Se cierra sola cuando el semáforo deja el rojo.</p></div>';
+      return;
+    }
+    h += '<div class="panel" style="border-left:4px solid var(--caution);margin:10px 0">'+
       '<p><strong>'+cerebroTexto(r)+'</strong></p>'+
       (r.impacto_eur_mes!=null ? '<p class="desc">Efecto estimado: '+vivoEur(Number(r.impacto_eur_mes))+' al mes · confianza '+esc(r.confianza||'—')+'</p>' : '')+
       (r.plazo ? (function(){ const d = cerebroDiasHasta(r.plazo, hoy);
@@ -252,6 +305,7 @@ function renderCerebro(){
   h += '<div class="panel" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">'+
     '<span>Leído '+(CEREBRO.cargado ? 'a las '+esc(vivoFechaCorta(CEREBRO.cargado)) : '—')+(CEREBRO.cargando?' · leyendo…':'')+'</span>'+
     '<button class="btn sm" onclick="CEREBRO.cargado=null;cerebroCargar()">Actualizar</button></div>';
+  if(CEREBRO.datos || CEREBRO.cargado) h += cerebroSemaforoHtml(CEREBRO.salud);
   if(CEREBRO.datos) h += cerebroHtml(CEREBRO.datos, new Date());
   el.innerHTML = h;
   const viejo = !CEREBRO.cargado || (Date.now()-CEREBRO.cargado.getTime() > 10*60*1000);

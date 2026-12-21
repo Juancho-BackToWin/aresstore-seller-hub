@@ -71,7 +71,10 @@ const ck=(l,c,e)=>{if(!c)fails++;console.log('  '+(c?'OK   ':'FALLO')+' '+l+(e!=
   ck('no hay 404', !net.some(n=>n.startsWith('404')), net.filter(n=>n.startsWith('404')).join(', ')||'ninguno');
 
   console.log('\n=== APP ===');
-  ck('arranca en el lanzador', await p.isVisible('#shellHome'));
+  /* Desde el 21-dic la app publicada entra directa en «En vivo» (solo datos
+     reales, src/29-zzsolo-datos-reales.js): el lanzador pintaba cifras de
+     ficheros locales. Por HTTP, como aquí, el lanzador no se ve. */
+  ck('arranca en En vivo, sin el lanzador', !(await p.isVisible('#shellHome')) && (await p.isVisible('#view-vivo')));
   ck('las 6 tarjetas con icono', (await p.$$eval('.appcard',e=>e.length))===6);
   ck('el manifest está enlazado como archivo, no como data: URL',
     (await p.getAttribute('link[rel=manifest]','href'))==='manifest.webmanifest');
@@ -128,17 +131,13 @@ const ck=(l,c,e)=>{if(!c)fails++;console.log('  '+(c?'OK   ':'FALLO')+' '+l+(e!=
     dim('icon-180.png').w===180 && dim('icon-180.png').bytes>2000,
     dim('icon-180.png').w+'×'+dim('icon-180.png').h+' · '+dim('icon-180.png').bytes+' B');
 
-  console.log('\n=== FUNCIONA IGUAL QUE ANTES ===');
-  await p.click('.appcard:not(.soon)'); await p.waitForTimeout(500);
+  console.log('\n=== SOLO DATOS REALES (21-dic) ===');
+  /* Por HTTP la app entra en «En vivo» y solo enseña «En vivo» y «Cerebro».
+     Las pantallas antiguas, que calculaban con ficheros locales, no se pueden
+     abrir: sus pruebas siguen en file://. Lo detalla tests/solo-reales.test.js. */
   ck('se abre Gestión Seller', await p.isVisible('#shellApp'));
-  await p.evaluate(()=>document.querySelector('.nav-item[data-view="datos"]').click());
-  await p.waitForTimeout(300);
-  await p.click('button:has-text("Cargar datos de ejemplo")'); await p.waitForTimeout(1500);
-  await p.evaluate(()=>document.querySelector('.nav-item[data-view="panel"]').click());
-  await p.waitForTimeout(500);
-  const k=await p.$$eval('#panelKpis .kpi',e=>e.map(x=>x.querySelector('.k-name').textContent+'='+x.querySelector('.k-val').textContent));
-  k.forEach(x=>console.log('     '+x));
-  ck('el panel calcula con datos', k.length===6 && !/=€0/.test(k[0]));
+  const navReal=await p.$$eval('.nav-item[data-view]',e=>e.map(x=>x.dataset.view));
+  ck('el menú solo tiene En vivo y Cerebro', JSON.stringify(navReal)==='["vivo","cerebro"]', JSON.stringify(navReal));
 
   console.log('\n=== AUTOACTUALIZACIÓN ===');
   /* Lo que dispara la actualización en los dispositivos es que build.sh
@@ -176,11 +175,11 @@ const ck=(l,c,e)=>{if(!c)fails++;console.log('  '+(c?'OK   ':'FALLO')+' '+l+(e!=
     const vis = el => el && el.offsetParent !== null;
     return {titulo:document.title, hub:vis(document.getElementById('shellHome')),
             app:vis(document.getElementById('shellApp')),
-            kpis:document.querySelectorAll('#panelKpis .kpi').length};
+            vivo:vis(document.getElementById('view-vivo'))};
   }).catch(e=>({error:e.message}));
   console.log('     ' + JSON.stringify(off));
   ck('sigue abriendo sin conexión', off.titulo==='Aresstore Seller Hub' && (off.hub||off.app));
-  ck('y conserva los datos guardados', off.kpis===6);
+  ck('y abre En vivo sin conexión', off.vivo===true);
   const iconOff=await p.evaluate(async()=>{try{const r=await fetch('icon-180.png');return r.ok;}catch(e){return false;}});
   ck('el icono se sirve desde la caché sin conexión', iconOff===true);
   await ctx.setOffline(false);

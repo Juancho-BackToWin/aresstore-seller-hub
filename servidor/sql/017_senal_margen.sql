@@ -1,4 +1,5 @@
--- 016 · Señal de margen: subir precio cuando un producto empieza a venderse bien
+-- 017 · Señal de margen: subir precio cuando un producto empieza a venderse bien
+-- (En Supabase quedó registrada como 016_senal_margen y 016b_senal_margen_pendientes: se aplicó antes de ver que 016 ya existía.)
 --
 -- Juancho, 21-dic: «si ves que FBA0500 se empieza a vender bien, optimiza el
 -- margen… pero no te lo tengo que decir yo: lo debe hacer el cerebro
@@ -73,7 +74,7 @@ $$;
 revoke all on function public.amz_senal_margen(date) from public, anon, authenticated;
 grant execute on function public.amz_senal_margen(date) to service_role;
 
--- 016b (21-dic) · Un cambio de precio ya DECIDIDO y aún sin aplicar también
+-- 017b (21-dic) · Un cambio de precio ya DECIDIDO y aún sin aplicar también
 -- cuenta: el 21-dic FBA0103 salía «subir_precio» a 15,49 € con el plan B
 -- (15,74 €, fila 237) pendiente para el 22-dic, y se habrían pisado dos subidas.
 -- Ahora cuenta toda fila del SKU que hable de precio en estado decidida o

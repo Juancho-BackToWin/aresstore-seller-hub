@@ -441,8 +441,7 @@ registrarVista({
   html:
     '<div class="panel"><div class="panel-head"><div>'+
       '<h2>En vivo · lo que recogen los agentes</h2>'+
-      '<p class="desc" style="margin:0">Lee Supabase con tu sesión. Cada cifra dice si es medida y de qué fecha. '+
-      'Los demás módulos siguen funcionando con los ficheros que importas en Datos.</p>'+
+      '<p class="desc" style="margin:0">Lee Supabase con tu sesión: son los datos reales de la cuenta. Cada cifra dice si es medida y de qué fecha.</p>'+
     '</div></div></div>'+
     '<div id="vivoCuerpo"></div>'
 });

@@ -15,6 +15,8 @@
    S6 · #gestion/cerebro → «Cerebro».
    S7 · El botón de vuelta dice «‹ Arestora Hub».
    S8 · Sin errores de página en ninguno de los cuatro arranques.
+   S10 · Ni filtro de mercado, ni «Copia», ni «Restaurar» (eran de los ficheros
+         locales), y el pie ya no dice «Tus datos, en tu equipo».
    S9 · En file:// (las pruebas de las pantallas antiguas) el módulo no actúa:
         el menú conserva el Panel.
    ========================================================================= */
@@ -54,6 +56,8 @@ const ck=(l,c,e)=>{ if(!c) fails++; console.log('  '+(c?'OK   ':'FALLO')+' '+l+(
       activa:(document.querySelector('.view.active')||{}).id||'',
       appVisible:getComputedStyle(document.getElementById('shellApp')).display!=='none',
       back:(document.querySelector('.backhub')||{}).textContent||'',
+      acciones:getComputedStyle(document.querySelector('.topbar .actions')).display,
+      pie:(document.getElementById('verFoot')||{}).textContent||'',
       hash:location.hash
     }));
     await ctx.close(); return r;
@@ -65,6 +69,7 @@ const ck=(l,c,e)=>{ if(!c) fails++; console.log('  '+(c?'OK   ':'FALLO')+' '+l+(
   ck('S2 un solo título de grupo', a.labels.length===1, JSON.stringify(a.labels));
   ck('S3 entra en En vivo, sin portada', a.appVisible && a.activa==='view-vivo', a.activa+' '+a.hash);
   ck('S7 vuelta al Arestora Hub', a.back.trim()==='‹ Arestora Hub', a.back);
+  ck('S10 sin barra de ficheros locales y pie de datos reales', a.acciones==='none' && /datos reales de Amazon/.test(a.pie) && !/en tu equipo/.test(a.pie), a.acciones+' · '+a.pie);
 
   console.log('S4-S6 · enlaces');
   const p1=await abrir(base+'#gestion/panel');

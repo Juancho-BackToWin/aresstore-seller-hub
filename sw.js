@@ -1,5 +1,5 @@
-/* Aresstore Seller Hub — service worker · v0.7.0 · 2026-12-20 07:56 UTC */
-const CACHE = 'aresstore-0.7.0-202612200756';
+/* Aresstore Seller Hub — service worker · v0.7.0 · 2026-12-20 18:41 UTC */
+const CACHE = 'aresstore-0.7.0-202612201841';
 const SHELL = ['./','./index.html','./manifest.webmanifest',
                './icon-192.png','./icon-512.png','./icon-180.png','./icon-maskable-512.png'];
 self.addEventListener('install', e => {

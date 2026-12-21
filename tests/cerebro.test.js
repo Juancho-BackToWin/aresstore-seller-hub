@@ -21,6 +21,15 @@
      y beneficio −610,50 €. Reposición: FBA0103 mandar 21. Producto FBA0500
      clase dejar_de_reponer → «Casi no gana». Un SKU con HTML en el motivo de
      la clasificación (trampa XSS 2).
+   20-dic (015) · SEMÁFORO: amz_panel_salud devuelve el color y las señales.
+     amarillo con «anuncios» en amarillo (y HTML en su texto: trampa XSS 3) →
+       se enciende la luz amarilla, la lista sale abierta y ordenada.
+     rojo → «No funciona» y el aviso de que nadie vigila.
+     verde → la lista sale cerrada.
+     LA TRAMPA: si amz_panel_salud falla (500), el semáforo NO puede salir
+     verde: sale gris, «No he podido comprobar». Un verde por defecto es el
+     número creíble y falso que prohíbe METODO.
+     Una alerta del semáforo en «esperan» no lleva botones de aprobar.
    ═══════════════════════════════════════════════════════════════════════════ */
 'use strict';
 const { chromium } = require('playwright');
@@ -53,6 +62,12 @@ const DATOS = {
   mercado:[]
 };
 
+let SALUD = {color:'amarillo', resumen:'El cerebro funciona, pero algo falla.', calculado:'2026-12-20T18:00:00Z', senales:[
+  {clave:'diaria', nombre:'Pasada diaria del cerebro', color:'verde', texto:'Ha pasado hace 3 h.'},
+  {clave:'semanal', nombre:'Ciclo semanal (lunes)', color:'gris', texto:'Su primera pasada es el lunes 21.'},
+  {clave:'anuncios', nombre:'Gasto diario de anuncios', color:'amarillo', texto:'<img src=x onerror="window.__xss3=1">El último día descargado es el 15-12'}]};
+let SALUD_FALLA = false;
+
 (async () => {
   const browser = await chromium.launch({executablePath:'/opt/pw-browsers/chromium'});
   const ctx = await browser.newContext({timezoneId:'Europe/Madrid'});
@@ -63,6 +78,8 @@ const DATOS = {
     const url = route.request().url();
     const f = url.split('/rpc/')[1] || '';
     if(f && f!=='amz_panel_cerebro') llamadas.push({f, b:JSON.parse(route.request().postData()||'{}')});
+    if(f==='amz_panel_salud') return SALUD_FALLA ? route.fulfill({status:500, contentType:'application/json', body:'{"message":"caído"}'})
+                                                 : route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(SALUD)});
     if(f==='amz_panel_cerebro') return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(DATOS)});
     if(f==='amz_panel_decidir'){ decisiones.push(JSON.parse(route.request().postData()||'{}'));
       return route.fulfill({status:200, contentType:'application/json', body:'{"id":300,"estado":"aprobada"}'}); }
@@ -118,6 +135,32 @@ const DATOS = {
   check('clasificación en llano', /Casi no gana/.test(txt));
   check('guía de Product Opportunity Explorer', /Product Opportunity Explorer/.test(txt));
 
+  console.log('\n2b · Semáforo');
+  const sem = async () => page.evaluate(()=>{ const el = document.getElementById('cerebroSemaforo');
+    return el ? {color:el.dataset.color, txt:document.getElementById('cerebroCuerpo').textContent,
+      luz:[...el.querySelectorAll('[data-luz]')].filter(x=>!x.style.opacity).map(x=>x.dataset.luz),
+      abierto:!!(el.nextElementSibling && el.nextElementSibling.open),
+      primera:(document.querySelector('tr[data-senal]')||{}).dataset?.senal} : null; });
+  let s1 = await sem();
+  check('semáforo amarillo encendido arriba', s1 && s1.color==='amarillo' && s1.luz.join()==='amarillo', JSON.stringify(s1 && {c:s1.color, l:s1.luz}));
+  check('amarillo: la lista de señales sale abierta y la que falla va primero', s1 && s1.abierto && s1.primera==='anuncios', s1 && s1.primera);
+  check('dice qué falla en llano', /último día descargado es el 15-12/.test(s1.txt) && /aún no le toca/.test(s1.txt));
+  check('el HTML de una señal no se ejecuta', !(await page.evaluate(()=>window.__xss3===1)));
+  SALUD = {color:'rojo', resumen:'El cerebro no funciona.', calculado:'2026-12-20T18:00:00Z', senales:[{clave:'diaria', nombre:'Pasada diaria del cerebro', color:'rojo', texto:'No da señales desde hace 3 días.'}]};
+  await page.evaluate(()=>{ CEREBRO.cargado=null; return cerebroCargar(); }); await page.waitForTimeout(300);
+  s1 = await sem();
+  check('rojo: «No funciona» y avisa de que nadie vigila', s1.color==='rojo' && s1.luz.join()==='rojo' && /nadie vigila/i.test(s1.txt), s1.color);
+  SALUD = {color:'verde', resumen:'El cerebro funciona.', calculado:'2026-12-20T18:00:00Z', senales:[{clave:'diaria', nombre:'Pasada diaria', color:'verde', texto:'ok'}]};
+  await page.evaluate(()=>{ CEREBRO.cargado=null; return cerebroCargar(); }); await page.waitForTimeout(300);
+  s1 = await sem();
+  check('verde: luz verde y lista cerrada', s1.color==='verde' && s1.luz.join()==='verde' && !s1.abierto, JSON.stringify({c:s1.color, a:s1.abierto}));
+  SALUD_FALLA = true;
+  await page.evaluate(()=>{ CEREBRO.cargado=null; return cerebroCargar(); }); await page.waitForTimeout(300);
+  s1 = await sem();
+  check('si el servidor falla, NUNCA verde: gris y «No he podido comprobar»', s1 && s1.color==='gris' && /No he podido comprobar/.test(s1.txt) && s1.luz.length===0, s1 && s1.color);
+  check('y el resto del cerebro se sigue viendo', /Propongo no volver a comprar FBA0102/.test(s1.txt));
+  SALUD_FALLA = false;
+
   console.log('\n3 · Decidir desde el Hub');
   await page.click('button:has-text("Aprobar")');
   await page.waitForTimeout(600);
@@ -134,6 +177,12 @@ const DATOS = {
   await page.click('button:has-text("Pausar el cerebro")');
   await page.waitForTimeout(500);
   check('pausar llama a amz_panel_cerebro_pausa con true', llamadas.some(x=>x.f==='amz_panel_cerebro_pausa' && x.b.p_pausa===true), JSON.stringify(llamadas));
+
+  console.log('\n3c · Alerta del semáforo en «Necesita tu decisión»');
+  DATOS.esperan = [{id:400, modulo:'cerebro_salud', cerebro:'operativo', estado:'alerta', explicacion:'Semáforo en ROJO: el cerebro no está trabajando.', accion:'El cerebro no funciona'}];
+  await page.evaluate(()=>{ CEREBRO.cargado=null; return cerebroCargar(); }); await page.waitForTimeout(300);
+  const alerta = await page.evaluate(()=>{ const t = document.getElementById('cerebroCuerpo').innerHTML; return {aviso:/Semáforo en ROJO/.test(t), botones:/cerebroDecidir\(400/.test(t)}; });
+  check('la alerta sale y no se puede aprobar ni rechazar', alerta.aviso && !alerta.botones, JSON.stringify(alerta));
 
   console.log('\n4 · Sin sesión');
   await page.evaluate(()=>{ localStorage.removeItem('aresstore_sb_sesion'); renderCerebro(); });

@@ -139,6 +139,9 @@ function renderPanel(){
 
   const stale = F.filter(f=>f.age>10);
   const nav=document.getElementById('navDatos'); if(nav) nav.textContent=F.length;
+  /* 21-dic · con sesión el Panel enseña los datos reales del servidor (src/29-zpanel.js);
+     sin sesión ni ficheros, ninguna cifra. Solo con ficheros importados sigue el Panel antiguo. */
+  if(typeof panelVivoRender==='function' && panelVivoRender()) return;
   let fresh='';
   if(!F.length){
     fresh = '<div class="note-box warn" style="margin-top:0"><strong>Estás mirando una estimación, no tu negocio.</strong> '+

@@ -139,6 +139,7 @@ async function cerebroCargar(){
     CEREBRO.error = e.permiso ? 'Tu sesión no tiene permiso o ha caducado. Entra de nuevo en «En vivo».' : 'No se ha podido leer el cerebro: '+e.message;
   }
   CEREBRO.cargando = false; renderCerebro();
+  if(typeof panelVivoRender==='function') panelVivoRender();   // el Panel usa este mismo objeto
 }
 async function cerebroDecidir(id, decision){
   const nota = (document.getElementById('cerebroNota'+id)||{}).value || '';

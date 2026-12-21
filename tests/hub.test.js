@@ -43,8 +43,13 @@ function check(label, cond, extra){
 
   console.log('\n=== A · ARRANQUE EN FRÍO (sin datos) ===');
   check('la página carga sin errores de JS', errors.length===0, errors.join(' | ') || 'limpio');
-  check('el Panel avisa de que son estimaciones',
-    (await txt('#panelFresh')).indexOf('estimación')>0);
+  /* 21-dic-2026 · Antes se exigía que el Panel en frío enseñase estimaciones
+     con un aviso. Juancho lo rechazó («esto no me da fiabilidad de los datos»):
+     ahora, sin sesión ni ficheros, el Panel no enseña ninguna cifra y manda a
+     entrar. Ver tests/panelvivo.test.js. */
+  check('el Panel en frío no enseña estimaciones: manda a entrar',
+    /Entra para ver tu negocio/.test(await txt('#panelVivo')) &&
+    await page.evaluate(()=>document.getElementById('panelKpis').style.display==='none'));
   const views = ['panel','datos','rentabilidad','tesoreria','catalogo','inventario','compras','publicidad','calculadora','paises','cumplimiento','diagnostico','auditoria','acerca'];
   let navOK = true;
   for(const v of views){

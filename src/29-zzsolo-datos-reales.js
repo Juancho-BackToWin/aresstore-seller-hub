@@ -51,6 +51,11 @@ function soloRealesAplicar(doc){
     while (n && !n.classList.contains('nav-label')) { if (n.matches && n.matches('.nav-item[data-view]')) tiene = true; n = n.nextElementSibling; }
     if (!tiene) l.remove();
   });
+  /* Lo de la barra de arriba (filtro de mercado, «Copia», «Restaurar») y el pie
+     «Tus datos, en tu equipo» eran de las pantallas con ficheros locales. */
+  const acc = doc.querySelector('.topbar .actions'); if (acc) acc.style.display = 'none';
+  const pie = doc.getElementById('verFoot');
+  if (pie) pie.textContent = pie.textContent.replace(/\s*·\s*Tus datos, en tu equipo/, ' · datos reales de Amazon');
   const back = doc.querySelector('.backhub');
   if (back) {
     back.removeAttribute('onclick');

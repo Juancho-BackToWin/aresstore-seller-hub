@@ -116,7 +116,7 @@ let SALUD_FALLA = false;
   check('resumen · nota 0,75 con 4 evaluadas', p.res.nota===0.75 && p.res.evaluadas===4, p.res.nota+' / '+p.res.evaluadas);
 
   console.log('\n2 · Pantalla con sesión');
-  await page.evaluate(()=>{ localStorage.setItem('aresstore_sb_sesion', JSON.stringify({access_token:'tok', refresh_token:'ref', expires_at:Math.floor(Date.now()/1000)+3600})); go('cerebro'); });
+  await page.evaluate(()=>{ localStorage.setItem('aresstore_hub_sesion', JSON.stringify({access_token:'tok', refresh_token:'ref', expires_at:Math.floor(Date.now()/1000)+3600})); go('cerebro'); });
   await page.waitForTimeout(800);
   const txt = await page.textContent('#cerebroCuerpo');
   check('enseña la decisión pendiente en lenguaje llano', /Propongo no volver a comprar FBA0102/.test(txt));
@@ -185,9 +185,9 @@ let SALUD_FALLA = false;
   check('la alerta sale y no se puede aprobar ni rechazar', alerta.aviso && !alerta.botones, JSON.stringify(alerta));
 
   console.log('\n4 · Sin sesión');
-  await page.evaluate(()=>{ localStorage.removeItem('aresstore_sb_sesion'); renderCerebro(); });
+  await page.evaluate(()=>{ localStorage.removeItem('aresstore_hub_sesion'); renderCerebro(); });
   const txt3 = await page.textContent('#cerebroCuerpo');
-  check('sin sesión manda a «En vivo» y no enseña datos', /entra primero con tu sesión/.test(txt3) && !/FBA0102/.test(txt3));
+  check('sin sesión ofrece entrar con el Hub y no enseña datos', /Se entra con tu sesión del Arestora Hub/.test(txt3) && !/FBA0102/.test(txt3));
 
   check('sin errores de página', errors.length===0, errors.join(' | '));
   await browser.close();

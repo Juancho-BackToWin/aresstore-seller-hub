@@ -43,6 +43,9 @@ const ck=(l,c,e)=>{if(!c)fails++;console.log('  '+(c?'OK   ':'FALLO')+' '+l+(e!=
   const {srv, base}=await serve();
   const b=await chromium.launch({executablePath:'/opt/pw-browsers/chromium'});
   const ctx=await b.newContext({viewport:{width:1400,height:950}, timezoneId:'Europe/Madrid'});
+  // Con sesión del Hub: sin ella la app se va al Arestora Hub (lo prueba solo-reales, S11).
+  await ctx.addInitScript(()=>localStorage.setItem('aresstore_hub_sesion', JSON.stringify({access_token:'t',refresh_token:'r',expires_at:4e9})));
+  await ctx.route('https://hqmshjjhzwkuumoiksou.supabase.co/**', r=>r.fulfill({status:200, contentType:'application/json', headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}, body:'[]'}));
   const p=await ctx.newPage();
   const errs=[], externos=[], net=[];
   const propio = u => u.indexOf(base)===0;

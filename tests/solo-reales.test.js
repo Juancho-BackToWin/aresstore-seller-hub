@@ -46,6 +46,8 @@ const ck=(l,c,e)=>{ if(!c) fails++; console.log('  '+(c?'OK   ':'FALLO')+' '+l+(
   const errs=[];
   async function abrir(url){
     const ctx=await b.newContext({serviceWorkers:'block'});
+    // Con sesión del Hub guardada: sin ella la app se va al Hub (S11).
+    await ctx.addInitScript(()=>localStorage.setItem('aresstore_hub_sesion', JSON.stringify({access_token:'t',refresh_token:'r',expires_at:4e9})));
     const p=await ctx.newPage();
     p.on('pageerror',e=>errs.push(url+' · '+e.message));
     await p.route(/^(?!http:\/\/127\.0\.0\.1).*/, r=>r.abort());   // nada externo (Supabase, fuentes)
@@ -78,6 +80,16 @@ const ck=(l,c,e)=>{ if(!c) fails++; console.log('  '+(c?'OK   ':'FALLO')+' '+l+(
   ck('S5 #gestion/rentabilidad → En vivo', p2.activa==='view-vivo', p2.activa);
   const p3=await abrir(base+'#gestion/cerebro');
   ck('S6 #gestion/cerebro → Cerebro', p3.activa==='view-cerebro' && p3.hash==='#gestion/cerebro', p3.activa+' '+p3.hash);
+
+  console.log('S11 · sin sesión va sola al Arestora Hub y no da vueltas');
+  { const c=await b.newContext({serviceWorkers:'block'}); const q=await c.newPage(); let idas=[];
+    await q.route(/^(?!http:\/\/127\.0\.0\.1).*/, r=>{ const u=r.request().url();
+      if(u.startsWith('https://arestora-hub.vercel.app/entrar-seller.html')){ idas.push(u); return r.fulfill({status:200,contentType:'text/html',body:'hub'}); } return r.abort(); });
+    await q.goto(base+'#gestion/cerebro').catch(()=>{}); await q.waitForTimeout(600);
+    ck('S11 va al Hub y recuerda la pantalla', idas.length===1 && idas[0].endsWith('?v=cerebro'), idas.join(' '));
+    await q.goto(base+'#gestion/vivo'); await q.waitForTimeout(600);
+    ck('S11 segundo intento seguido: enseña «Entrar», no rebota', idas.length===1 && /Entrar/.test(await q.textContent('#vivoCuerpo')), idas.length);
+    await c.close(); }
 
   ck('S8 sin errores de página', errs.length===0, errs.join(' | '));
 

@@ -76,6 +76,7 @@ if (soloRealesActivo()) {
   soloRealesAplicar(document);
   document.addEventListener('DOMContentLoaded', () => {
     const v = soloRealesDestino(location.hash);
+    if (vivoEntrarSolo(v)) return;   // sin sesión: al Arestora Hub, que vuelve con ella
     try { if (typeof openApp === 'function') openApp(); } catch (e) {}
     try { history.replaceState(null, '', '#gestion/' + v); } catch (e) {}
     try { go(v); } catch (e) {}

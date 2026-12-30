@@ -17,17 +17,22 @@
    · No sustituye a la importación manual: los módulos de siempre siguen
      leyendo de este navegador. Esta vista es aparte.
 
-   SEGURIDAD. Solo la clave PUBLICABLE (hecha para ir en el navegador). Las
-   tablas están cerradas; las funciones `amz_panel_*` exigen que la sesión sea
-   la del titular (servidor/sql/004_panel_lectura.sql). La sesión se guarda en
-   este navegador, en una clave propia, y se puede cerrar desde la vista.
+   SEGURIDAD. Se entra con la sesión del Arestora Hub (30-dic): sin contraseña
+   ni correo propios. El Hub da un acceso de un solo uso, esta app lo canjea por
+   una sesión del Hub y la guarda en este navegador. Los datos se piden a la
+   función `seller-panel`, que comprueba en el servidor que la cuenta es la del
+   titular y solo deja llamar a las funciones `amz_panel_*` de su lista. Aquí
+   solo hay claves PUBLICABLES (hechas para ir en el navegador).
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const VIVO = {
-  url:'https://hqmshjjhzwkuumoiksou.supabase.co',
+  url:'https://hqmshjjhzwkuumoiksou.supabase.co/functions/v1/seller-panel',
   clave:'sb_publishable_gzfv2xmn5WcAvH0-hMoPvg_5ulMv_pl',
-  correo:'juancho@grupoarestora.com',
-  claveSesion:'aresstore_sb_sesion',
+  hubAuth:'https://delrtxytlntzpwobycad.supabase.co/auth/v1',
+  hubClave:'sb_publishable_UsGBFvpGbt7JGtQ2Fbno8g_XQ1OWRsM',
+  hubEntrar:'https://arestora-hub.vercel.app/entrar-seller.html',
+  claveSesion:'aresstore_hub_sesion', claveIntento:'aresstore_intento',
+  entrando:null, renovando:null,
   datos:null, cargado:null, cargando:false, error:'', aviso:'',
   SKUS_CLAVE:['FBA0500','FBA0103']
 };
@@ -259,72 +264,86 @@ function vivoSesion(){
 function vivoGuardarSesion(s){
   try{ if(s) localStorage.setItem(VIVO.claveSesion, JSON.stringify(s)); else localStorage.removeItem(VIVO.claveSesion); }catch(e){}
 }
-/* Vuelta del enlace mágico: #access_token=…&refresh_token=…&expires_in=… */
+function vivoSesionDe(j){
+  return {access_token:j.access_token, refresh_token:j.refresh_token,
+    expires_at: Math.floor(Date.now()/1000) + (parseInt(j.expires_in,10)||3600)};
+}
+/* Vuelta del Arestora Hub: #acceso=<un solo uso>&v=<pantalla>. Se quita de la
+   barra de direcciones antes de nada y se canjea por una sesión del Hub. */
 function vivoLeerRetorno(){
-  const h = (location.hash||'').replace(/^#/,'');
-  if(!h || (h.indexOf('access_token=')<0 && h.indexOf('error')<0)) return false;
-  const p = new URLSearchParams(h);
-  if(p.get('error') || p.get('error_description')){
-    VIVO.error = 'El enlace no ha valido: '+(p.get('error_description')||p.get('error')).replace(/\+/g,' ')+'. Pide otro.';
-  }else if(p.get('access_token')){
-    vivoGuardarSesion({access_token:p.get('access_token'), refresh_token:p.get('refresh_token'),
-      expires_at: Math.floor(Date.now()/1000) + (parseInt(p.get('expires_in'),10)||3600)});
-    VIVO.aviso = 'Sesión iniciada.';
-  }
-  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){ location.hash=''; }
+  const p = new URLSearchParams((location.hash||'').replace(/^#/,''));
+  const acceso = p.get('acceso'); if(!acceso) return false;
+  const v = p.get('v')==='cerebro' ? 'cerebro' : 'vivo';
+  try{ history.replaceState(null,'',location.pathname+location.search+'#gestion/'+v); }catch(e){ location.hash='#gestion/'+v; }
+  VIVO.entrando = vivoCanjear(acceso).catch(()=>{
+    if(!vivoSesion()) VIVO.error = 'No se ha podido abrir el Seller con tu sesión del Hub. Toca «Entrar».';
+  }).then(()=>{
+    VIVO.entrando = null;
+    renderVivo(); if(typeof renderCerebro==='function') renderCerebro();   // pinta la que esté abierta
+  });
   return true;
 }
+async function vivoCanjear(acceso){
+  const r = await fetch(VIVO.hubAuth+'/verify', {method:'POST',
+    headers:{'apikey':VIVO.hubClave,'Content-Type':'application/json'}, body:JSON.stringify({type:'magiclink', token_hash:acceso})});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok || !j.access_token) throw new Error('acceso no válido');
+  vivoGuardarSesion(vivoSesionDe(j));
+  try{ sessionStorage.removeItem(VIVO.claveIntento); }catch(e){}
+}
 async function vivoToken(){
+  if(VIVO.entrando) await VIVO.entrando;
   const s = vivoSesion(); if(!s) return null;
   if(s.expires_at && s.expires_at - 60 > Date.now()/1000) return s.access_token;
   if(!s.refresh_token) return null;
-  const r = await fetch(VIVO.url+'/auth/v1/token?grant_type=refresh_token', {method:'POST',
-    headers:{'apikey':VIVO.clave,'Content-Type':'application/json'}, body:JSON.stringify({refresh_token:s.refresh_token})});
-  if(!r.ok){ vivoGuardarSesion(null); return null; }
-  const j = await r.json();
-  vivoGuardarSesion({access_token:j.access_token, refresh_token:j.refresh_token,
-    expires_at: Math.floor(Date.now()/1000) + (j.expires_in||3600)});
-  return j.access_token;
+  /* Una sola renovación a la vez: «En vivo» y «Cerebro» la piden juntas y el
+     token de renovación solo vale una vez. */
+  if(!VIVO.renovando) VIVO.renovando = vivoRenovar(s).finally(()=>{ VIVO.renovando = null; });
+  return VIVO.renovando;
 }
-async function vivoPedirEnlace(){
-  const el = document.getElementById('vivoCorreo');
-  const correo = (el && el.value || VIVO.correo).trim();
-  VIVO.error=''; VIVO.aviso='Enviando…'; renderVivo();
-  try{
-    const vuelta = location.origin + location.pathname;
-    const r = await fetch(VIVO.url+'/auth/v1/otp?redirect_to='+encodeURIComponent(vuelta), {method:'POST',
-      headers:{'apikey':VIVO.clave,'Content-Type':'application/json'},
-      body:JSON.stringify({email:correo, create_user:false})});
-    if(!r.ok){ const t = await r.text(); throw new Error(r.status+' '+t.slice(0,160)); }
-    VIVO.aviso = 'Te he mandado un enlace a '+correo+'. Ábrelo en este mismo navegador.';
-  }catch(e){ VIVO.aviso=''; VIVO.error = 'No se ha podido enviar el enlace: '+e.message; }
+async function vivoRenovar(s){
+  const r = await fetch(VIVO.hubAuth+'/token?grant_type=refresh_token', {method:'POST',
+    headers:{'apikey':VIVO.hubClave,'Content-Type':'application/json'}, body:JSON.stringify({refresh_token:s.refresh_token})});
+  /* Solo se olvida la sesión si el Hub dice que ya no vale; un fallo de red o
+     del servidor no obliga a entrar otra vez. */
+  if(!r.ok){ if(r.status===400 || r.status===401 || r.status===403) vivoGuardarSesion(null); return null; }
+  const n = vivoSesionDe(await r.json()); vivoGuardarSesion(n); return n.access_token;
+}
+/* Sin sesión: al Hub, que vuelve solo con el acceso. El automático se intenta una
+   vez por minuto como mucho, para no quedarse dando vueltas si algo falla. */
+function vivoHace1Min(){
+  try{ return Date.now() - Number(sessionStorage.getItem(VIVO.claveIntento)||0) < 60000; }catch(e){ return true; }
+}
+function vivoIrAlHub(vista){
+  try{ sessionStorage.setItem(VIVO.claveIntento, String(Date.now())); }catch(e){}
+  location.replace(VIVO.hubEntrar+'?v='+(vista==='cerebro'?'cerebro':'vivo'));
+}
+function vivoEntrarSolo(vista){
+  if(location.protocol!=='https:' && location.protocol!=='http:') return false;
+  if(navigator.onLine===false || VIVO.entrando || vivoSesion() || vivoHace1Min()) return false;
+  vivoIrAlHub(vista); return true;
+}
+function vivoHtmlEntrar(vista){
+  if(VIVO.entrando) return '<div class="panel"><strong>Entrando con tu sesión del Hub…</strong></div>';
+  return '<div class="panel"><h2>Entrar</h2>'+
+    '<p class="desc">Se entra con tu sesión del Arestora Hub, sin contraseña ni correo.</p>'+
+    '<button class="btn primary" onclick="vivoIrAlHub(\''+vista+'\')">Entrar</button></div>';
+}
+function vivoSalir(){
+  const s = vivoSesion();
+  if(s) fetch(VIVO.hubAuth+'/logout?scope=local', {method:'POST', headers:{'apikey':VIVO.hubClave,'Authorization':'Bearer '+s.access_token}}).catch(()=>{});
+  vivoGuardarSesion(null);
+  try{ sessionStorage.setItem(VIVO.claveIntento, String(Date.now())); }catch(e){}
+  VIVO.datos=null; VIVO.cargado=null; VIVO.aviso='Sesión cerrada.';
+  if(typeof CEREBRO!=='undefined'){ CEREBRO.datos=null; CEREBRO.cargado=null; }
   renderVivo();
 }
-/* Entrar con la contraseña de la cuenta (la misma de control.grupoarestora.com:
-   el proyecto comparte Auth). La escribe Juancho en su navegador; no se guarda,
-   solo el token que devuelve Supabase. El acceso a los datos lo sigue decidiendo
-   amz_exigir_titular() en el servidor. */
-async function vivoEntrarContrasena(){
-  const c = document.getElementById('vivoCorreo'), k = document.getElementById('vivoClave');
-  const correo = (c && c.value || VIVO.correo).trim(), clave = k ? k.value : '';
-  if(!clave){ VIVO.error='Escribe la contraseña.'; renderVivo(); return; }
-  VIVO.error=''; VIVO.aviso='Entrando…'; renderVivo();
-  try{
-    const r = await fetch(VIVO.url+'/auth/v1/token?grant_type=password', {method:'POST',
-      headers:{'apikey':VIVO.clave,'Content-Type':'application/json'}, body:JSON.stringify({email:correo, password:clave})});
-    const j = await r.json().catch(()=>({}));
-    if(!r.ok || !j.access_token) throw new Error(j.error_description || j.msg || ('código '+r.status));
-    vivoGuardarSesion({access_token:j.access_token, refresh_token:j.refresh_token,
-      expires_at: Math.floor(Date.now()/1000) + (j.expires_in||3600)});
-    VIVO.aviso='Sesión iniciada.'; VIVO.cargado=null; renderVivo(); vivoCargar();
-  }catch(e){ VIVO.aviso=''; VIVO.error='No se ha podido entrar: '+e.message; renderVivo(); }
-}
-function vivoSalir(){ vivoGuardarSesion(null); VIVO.datos=null; VIVO.cargado=null; VIVO.aviso='Sesión cerrada.'; renderVivo(); }
 
 async function vivoRpc(nombre, args, token){
-  const r = await fetch(VIVO.url+'/rest/v1/rpc/'+nombre, {method:'POST',
+  const r = await fetch(VIVO.url+'/rpc/'+nombre, {method:'POST',
     headers:{'apikey':VIVO.clave,'Authorization':'Bearer '+token,'Content-Type':'application/json'},
     body:JSON.stringify(args||{})});
+  if(r.status===401) vivoGuardarSesion(null);
   if(r.status===401 || r.status===403){ const e = new Error('sin permiso'); e.permiso = true; throw e; }
   if(!r.ok) throw new Error(nombre+': '+r.status+' '+(await r.text()).slice(0,160));
   return r.json();
@@ -332,7 +351,11 @@ async function vivoRpc(nombre, args, token){
 async function vivoCargar(){
   if(VIVO.cargando) return;
   const token = await vivoToken().catch(()=>null);
-  if(!token){ renderVivo(); return; }
+  if(!token){
+    if(vivoSesion()) VIVO.error = 'Sin conexión con el Hub. Toca «Actualizar» en un momento.';
+    else if(vivoEntrarSolo('vivo')) return;
+    renderVivo(); return;
+  }
   VIVO.cargando = true; VIVO.error=''; renderVivo();
   try{
     const hoy = new Date();
@@ -354,7 +377,7 @@ async function vivoCargar(){
     VIVO.cargado = new Date();
   }catch(e){
     if(e.permiso) VIVO.datos = null;
-    VIVO.error = e.permiso ? 'Esta sesión no tiene permiso para leer los datos del negocio.' : 'Error al leer Supabase: '+e.message;
+    VIVO.error = e.permiso ? (vivoSesion() ? 'Esta sesión no tiene permiso para leer los datos del negocio.' : 'Tu sesión ha caducado. Toca «Entrar».') : 'Error al leer Supabase: '+e.message;
   }
   VIVO.cargando = false; renderVivo();
 }
@@ -414,17 +437,12 @@ function renderVivo(){
   if(VIVO.error) h += '<div class="panel" style="border-left:4px solid var(--stop)"><strong>'+esc(VIVO.error)+'</strong></div>';
   if(VIVO.aviso) h += '<div class="panel"><strong>'+esc(VIVO.aviso)+'</strong></div>';
   if(!s){
-    h += '<div class="panel"><h2>Entrar</h2>'+
-      '<p class="desc">Los datos del negocio solo se enseñan con tu sesión. Entra con la contraseña de tu cuenta o pide un enlace al correo y ábrelo en este navegador.</p>'+
-      '<div class="row-2"><div class="field"><label>Correo</label><input type="email" id="vivoCorreo" value="'+esc(VIVO.correo)+'"></div></div>'+
-      '<div class="row-2"><div class="field"><label>Contraseña <span class="hint">la de control.grupoarestora.com</span></label><input type="password" id="vivoClave" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')vivoEntrarContrasena()"></div></div>'+
-      '<button class="btn primary" onclick="vivoEntrarContrasena()">Entrar</button> '+
-      '<button class="btn" onclick="vivoPedirEnlace()">Mandarme el enlace</button></div>';
+    h += vivoHtmlEntrar('vivo');
     el.innerHTML = h; return;
   }
   h += '<div class="panel" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">'+
     '<span>Datos leídos '+(VIVO.cargado? 'a las '+esc(vivoFechaCorta(VIVO.cargado)) : '—')+(VIVO.cargando?' · leyendo…':'')+'</span>'+
-    '<button class="btn sm" onclick="VIVO.cargado=null;vivoCargar()">Actualizar</button>'+
+    '<button class="btn sm" onclick="VIVO.cargado=null;VIVO.error=\'\';vivoCargar()">Actualizar</button>'+
     '<button class="btn sm" onclick="vivoSalir()">Cerrar sesión</button></div>';
   if(VIVO.datos) h += vivoHtmlPortada(VIVO.datos, new Date()) + vivoHtmlDatos(VIVO.datos, new Date());
   el.innerHTML = h;
@@ -446,7 +464,6 @@ registrarVista({
     '<div id="vivoCuerpo"></div>'
 });
 
-/* Si se vuelve del enlace mágico, abrir directamente esta vista. */
-if(vivoLeerRetorno()){
-  document.addEventListener('DOMContentLoaded', ()=>{ setTimeout(()=>{ try{ if(typeof openApp==='function') openApp(); go('vivo'); }catch(e){} }, 0); });
-}
+/* La sesión antigua (contraseña o enlace por correo) ya no se usa. */
+try{ localStorage.removeItem('aresstore_sb_sesion'); }catch(e){}
+vivoLeerRetorno();

@@ -560,3 +560,11 @@ fijos**. Ojo al leerlo: la publicidad se factura por bloques (114,04 € en ES e
 - Cobertura de stock: suma reservadas, que incluyen pedidos ya vendidos
   (FBA0500: 160 días frente a ~128 sin ellas). Para afinarla, el recolector de
   inventario tiene que guardar el desglose de reservadas.
+
+## Entrar con la sesión del Arestora Hub (30-dic-2026)
+Sustituye al enlace por correo y a la contraseña propia. Sin sesión, la app va a
+`arestora-hub.vercel.app/entrar-seller.html`, que vuelve con un acceso de un solo uso;
+la app lo canjea por una sesión del Hub (`aresstore_hub_sesion`). Los datos se piden a la
+función `seller-panel` (lista cerrada de 14 funciones, solo la cuenta `titular_hub_uid`).
+**Orden de publicación: 1) función `seller-panel`, 2) Arestora Hub, 3) esta app.**
+Pendiente al escribir esto: desplegar la función y comprobarlo en el móvil de Juancho.

@@ -126,7 +126,11 @@ function cerebroResumen(D, hoy){
 async function cerebroCargar(){
   if(CEREBRO.cargando) return;
   const token = await vivoToken().catch(()=>null);
-  if(!token){ renderCerebro(); return; }
+  if(!token){
+    if(vivoSesion()) CEREBRO.error = 'Sin conexión con el Hub. Toca «Actualizar» en un momento.';
+    else if(vivoEntrarSolo('cerebro')) return;
+    renderCerebro(); return;
+  }
   CEREBRO.cargando = true; CEREBRO.error = ''; renderCerebro();
   try{
     const [datos, salud] = await Promise.all([
@@ -136,14 +140,14 @@ async function cerebroCargar(){
     CEREBRO.datos = datos; CEREBRO.salud = salud;
     CEREBRO.cargado = new Date();
   }catch(e){
-    CEREBRO.error = e.permiso ? 'Tu sesión no tiene permiso o ha caducado. Entra de nuevo en «En vivo».' : 'No se ha podido leer el cerebro: '+e.message;
+    CEREBRO.error = e.permiso ? 'Tu sesión no tiene permiso o ha caducado. Toca «Entrar».' : 'No se ha podido leer el cerebro: '+e.message;
   }
   CEREBRO.cargando = false; renderCerebro();
 }
 async function cerebroDecidir(id, decision){
   const nota = (document.getElementById('cerebroNota'+id)||{}).value || '';
   const token = await vivoToken().catch(()=>null);
-  if(!token){ CEREBRO.error = 'Tu sesión ha caducado. Entra de nuevo en «En vivo».'; renderCerebro(); return; }
+  if(!token){ CEREBRO.error = 'Tu sesión ha caducado. Toca «Entrar».'; renderCerebro(); return; }
   try{
     await vivoRpc('amz_panel_decidir', {p_id:id, p_decision:decision, p_nota:nota}, token);
     CEREBRO.aviso = 'Guardado: '+(decision==='aprobada'?'aprobado':'rechazado')+'. El cerebro lo aplicará en su siguiente pasada.';
@@ -153,7 +157,7 @@ async function cerebroDecidir(id, decision){
 
 async function cerebroRpc(fn, args, ok){
   const token = await vivoToken().catch(()=>null);
-  if(!token){ CEREBRO.error = 'Tu sesión ha caducado. Entra de nuevo en «En vivo».'; renderCerebro(); return; }
+  if(!token){ CEREBRO.error = 'Tu sesión ha caducado. Toca «Entrar».'; renderCerebro(); return; }
   try{ await vivoRpc(fn, args, token); CEREBRO.aviso = ok; CEREBRO.error = ''; CEREBRO.cargado = null; await cerebroCargar(); }
   catch(e){ CEREBRO.error = 'No se ha podido guardar: '+e.message; renderCerebro(); }
 }
@@ -299,12 +303,12 @@ function renderCerebro(){
   if(CEREBRO.error) h += '<div class="panel" style="border-left:4px solid var(--stop)"><strong>'+esc(CEREBRO.error)+'</strong></div>';
   if(CEREBRO.aviso) h += '<div class="panel"><strong>'+esc(CEREBRO.aviso)+'</strong></div>';
   if(!vivoSesion()){
-    h += '<div class="panel"><p>Para ver el cerebro, entra primero con tu sesión en <a href="#" onclick="go(\'vivo\');return false">En vivo</a>.</p></div>';
+    h += vivoHtmlEntrar('cerebro');
     el.innerHTML = h; return;
   }
   h += '<div class="panel" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">'+
     '<span>Leído '+(CEREBRO.cargado ? 'a las '+esc(vivoFechaCorta(CEREBRO.cargado)) : '—')+(CEREBRO.cargando?' · leyendo…':'')+'</span>'+
-    '<button class="btn sm" onclick="CEREBRO.cargado=null;cerebroCargar()">Actualizar</button></div>';
+    '<button class="btn sm" onclick="CEREBRO.cargado=null;CEREBRO.error=\'\';cerebroCargar()">Actualizar</button></div>';
   if(CEREBRO.datos || CEREBRO.cargado) h += cerebroSemaforoHtml(CEREBRO.salud);
   if(CEREBRO.datos) h += cerebroHtml(CEREBRO.datos, new Date());
   el.innerHTML = h;

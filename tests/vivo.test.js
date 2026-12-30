@@ -125,6 +125,7 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   const browser = await chromium.launch({executablePath:'/opt/pw-browsers/chromium'});
   const ctx = await browser.newContext({timezoneId:'Europe/Madrid'});
   const page = await ctx.newPage();
+  await page.clock.setFixedTime(new Date('2026-11-28T12:00:00+01:00'));   // «hoy» del laboratorio: sin esto la suite caducaba a los 30 días
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const llamadas = [];
@@ -132,18 +133,21 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   await page.route('https://hqmshjjhzwkuumoiksou.supabase.co/**', async route => {
     const url = route.request().url(); const h = route.request().headers();
     llamadas.push({url, apikey:h['apikey'], auth:h['authorization']||''});
-    if(/grant_type=password/.test(url)){
-      const b = JSON.parse(route.request().postData()||'{}');
-      llamadas.push({url, password:b.password});
-      return b.password==='buena' ? route.fulfill({status:200, contentType:'application/json', body:JSON.stringify({access_token:'tokP', refresh_token:'refP', expires_in:3600})})
-                                  : route.fulfill({status:400, contentType:'application/json', body:'{"error_description":"Invalid login credentials"}'});
-    }
     if(modo==='denegado') return route.fulfill({status:403, contentType:'application/json', body:'{"code":"42501","message":"acceso denegado"}'});
     const f = url.split('/rpc/')[1] || '';
     const body = {amz_panel_ventas_dia:VENTAS, amz_panel_pedidos_dia:PEDIDOS, amz_panel_inventario:INVENTARIO,
                   amz_panel_recomendaciones:RECOM, amz_panel_ingestas:INGESTAS, amz_panel_margen_sku:MARGEN,
                   amz_panel_cobertura:COBERTURA, amz_panel_efecto_decisiones:EFECTO, amz_panel_gastos_fijos:FIJOS}[f];
     return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(body||[])});
+  });
+  const hub = []; let renueva = 200;
+  await page.route('https://delrtxytlntzpwobycad.supabase.co/**', async route => {
+    const url = route.request().url(), b = JSON.parse(route.request().postData()||'{}'); hub.push({url, b});
+    if(/\/verify/.test(url)) return b.token_hash==='bueno' && b.type==='magiclink'
+      ? route.fulfill({status:200, contentType:'application/json', body:JSON.stringify({access_token:'tokA', refresh_token:'tokR', expires_in:3600})})
+      : route.fulfill({status:403, contentType:'application/json', body:'{"error_code":"otp_expired"}'});
+    if(/refresh_token/.test(url)) return route.fulfill({status:renueva, contentType:'application/json', body:renueva===200?'{"access_token":"tokN","refresh_token":"refN","expires_in":3600}':'{}'});
+    return route.fulfill({status:204, body:''});
   });
   await page.goto('file://' + path.resolve(__dirname,'..','index.html'));
   await page.waitForTimeout(700);
@@ -208,32 +212,38 @@ const RECOM = [{id:7, creada:'2026-11-28T09:00:00Z', modulo:'auditor', sku:'FBA0
   check('los 9 SKU declarados salen', q.liq.length===9, q.liq.length);
 
   console.log('\n2 · Sin sesión: no se pide nada a Supabase');
-  await page.evaluate(()=>{ localStorage.removeItem('aresstore_sb_sesion'); VIVO.datos=null; VIVO.cargado=null; VIVO.error=''; VIVO.aviso=''; go('vivo'); });
+  await page.evaluate(()=>{ localStorage.removeItem('aresstore_hub_sesion'); VIVO.datos=null; VIVO.cargado=null; VIVO.error=''; VIVO.aviso=''; go('vivo'); });
   await page.waitForTimeout(300);
   const sinSesion = await page.evaluate(()=>document.getElementById('vivoCuerpo').innerText);
-  check('enseña «Mandarme el enlace»', /Mandarme el enlace/.test(sinSesion));
+  check('ofrece «Entrar» con el Hub, sin contraseña ni enlace por correo', /sesión del Arestora Hub/.test(sinSesion) && !/Mandarme el enlace/.test(sinSesion) && await page.locator('#vivoCuerpo input').count()===0);
   check('ninguna llamada a las funciones sin sesión', llamadas.filter(l=>/\/rpc\//.test(l.url)).length===0, llamadas.length);
 
-  console.log('\n2b · Entrar con contraseña');
-  await page.evaluate(()=>{ document.getElementById('vivoClave').value='mala'; return vivoEntrarContrasena(); });
-  await page.waitForTimeout(200);
-  const mal = await page.evaluate(()=>({t:document.getElementById('vivoCuerpo').innerText, s:localStorage.getItem('aresstore_sb_sesion')}));
-  check('contraseña mala: dice que no ha podido entrar y no guarda sesión', /No se ha podido entrar/.test(mal.t) && !mal.s);
-  await page.evaluate(()=>{ document.getElementById('vivoClave').value='buena'; return vivoEntrarContrasena(); });
-  await page.waitForTimeout(500);
-  const bien = await page.evaluate(()=>({s:JSON.parse(localStorage.getItem('aresstore_sb_sesion')||'null'), all:JSON.stringify(localStorage)}));
-  check('contraseña buena: guarda el token', bien.s && bien.s.access_token==='tokP');
-  check('la contraseña no se guarda en el navegador', !/buena/.test(bien.all));
-  await page.evaluate(()=>{ localStorage.removeItem('aresstore_sb_sesion'); VIVO.datos=null; VIVO.cargado=null; VIVO.error=''; VIVO.aviso=''; });
+  console.log('\n2b · Acceso caducado');
+  await page.evaluate(async()=>{ location.hash='#acceso=viejo&v=vivo'; vivoLeerRetorno(); await VIVO.entrando; renderVivo(); });
+  const mal = await page.evaluate(()=>({t:document.getElementById('vivoCuerpo').innerText, s:localStorage.getItem('aresstore_hub_sesion'), h:location.hash}));
+  check('lo dice, no guarda sesión y limpia la dirección', /No se ha podido abrir/.test(mal.t) && !mal.s && mal.h==='#gestion/vivo', mal.h);
+
+  console.log('\n2c · Renovación de la sesión');
+  const caducada = JSON.stringify({access_token:'v', refresh_token:'r', expires_at:1});
+  hub.length = 0;
+  const dos = await page.evaluate(async c=>{ localStorage.setItem('aresstore_hub_sesion', c); return Promise.all([vivoToken(), vivoToken()]); }, caducada);
+  check('dos peticiones a la vez renuevan una sola vez', dos[0]==='tokN' && dos[1]==='tokN' && hub.length===1, hub.length);
+  renueva = 503;
+  const c503 = await page.evaluate(async c=>{ localStorage.setItem('aresstore_hub_sesion', c); await vivoToken(); return !!vivoSesion(); }, caducada);
+  check('un fallo del servidor no cierra la sesión', c503===true);
+  renueva = 400;
+  const c400 = await page.evaluate(async c=>{ localStorage.setItem('aresstore_hub_sesion', c); await vivoToken(); return !!vivoSesion(); }, caducada);
+  check('si el Hub la rechaza, se olvida', c400===false);
+  await page.evaluate(()=>{ VIVO.datos=null; VIVO.cargado=null; VIVO.error=''; VIVO.aviso=''; });
   llamadas.length = 0;
 
-  console.log('\n3 · Vuelta del enlace mágico y lectura');
-  await page.evaluate(()=>{ location.hash = '#access_token=tokA&refresh_token=tokR&expires_in=3600&token_type=bearer';
-    vivoLeerRetorno(); VIVO.aviso=''; go('vivo'); });
+  console.log('\n3 · Vuelta del Hub y lectura');
+  await page.evaluate(async()=>{ location.hash = '#acceso=bueno&v=vivo';
+    vivoLeerRetorno(); go('vivo'); });
   await page.waitForTimeout(800);
-  const ses = await page.evaluate(()=>({s:JSON.parse(localStorage.getItem('aresstore_sb_sesion')||'null'), h:location.hash}));
-  check('guarda la sesión del enlace', ses.s && ses.s.access_token==='tokA' && ses.s.refresh_token==='tokR');
-  check('limpia el token de la barra de direcciones', ses.h==='', ses.h);
+  const ses = await page.evaluate(()=>({s:JSON.parse(localStorage.getItem('aresstore_hub_sesion')||'null'), h:location.hash}));
+  check('guarda la sesión del Hub', ses.s && ses.s.access_token==='tokA' && ses.s.refresh_token==='tokR');
+  check('limpia el acceso de la barra de direcciones', ses.h==='#gestion/vivo', ses.h);
   const rpc = llamadas.filter(l=>/\/rpc\//.test(l.url));
   check('pide las 9 funciones', rpc.length===9, rpc.map(l=>l.url.split('/rpc/')[1]).join(','));
   check('con la clave publicable, nunca service_role', rpc.every(l=>/^sb_publishable_/.test(l.apikey||'')), rpc[0]&&rpc[0].apikey);
